@@ -1,0 +1,20 @@
+# Optional: PostgreSQL in a container instead of the embedded development server.
+# Set VIBE_DATABASE_URL as shown in apps/api/.env.example to use it.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: vibe
+      POSTGRES_PASSWORD: local-development-only
+      POSTGRES_DB: vibe_audit
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibe -d vibe_audit"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  postgres:

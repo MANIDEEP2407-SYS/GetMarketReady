@@ -1,0 +1,41 @@
+"""Agent contracts. Schemas only: nothing here runs an agent. See docs/agent-contracts.md."""
+
+from vibe_audit.contracts.models import (
+    AgentId,
+    AgentResult,
+    AgentTask,
+    Budget,
+    CoverageItem,
+    Deduction,
+    DimensionScore,
+    Evidence,
+    EvidenceMethod,
+    FeatureAssessment,
+    FeatureClass,
+    Finding,
+    Observation,
+    Severity,
+    TestCaseResult,
+    TestStatus,
+    Verification,
+)
+
+__all__ = [
+    "AgentId",
+    "AgentResult",
+    "AgentTask",
+    "Budget",
+    "CoverageItem",
+    "Deduction",
+    "DimensionScore",
+    "Evidence",
+    "EvidenceMethod",
+    "FeatureAssessment",
+    "FeatureClass",
+    "Finding",
+    "Observation",
+    "Severity",
+    "TestCaseResult",
+    "TestStatus",
+    "Verification",
+]

@@ -1,0 +1,253 @@
+import type { Metadata } from "next";
+
+import { ConfirmButton } from "@/components/confirm";
+import { Badge, ButtonLink, PageHeader, Panel } from "@/components/ui";
+import { apiGet, getCapabilities, getMe } from "@/lib/api";
+import { formatBytes, formatDate, formatDateTime, plural } from "@/lib/format";
+import { environmentLabel, requirementLabel, sourceLabel } from "@/lib/labels";
+import type { Application, RequirementKind, Source } from "@/lib/types";
+
+import { AuthorizeForm } from "./authorize-form";
+import { SourceForm } from "./source-form";
+
+const load = (id: string) => apiGet<Application>(`/applications/${encodeURIComponent(id)}`);
+
+export async function generateMetadata({ params }: PageProps<"/applications/[id]">): Promise<Metadata> {
+  return { title: (await load((await params).id)).name };
+}
+
+function sourceFacts({ kind, facts, locator, size_bytes }: Source): string[] {
+  switch (kind) {
+    case "url":
+      return [locator ?? "", "not visited yet"];
+    case "github":
+      return [
+        `${facts.ref} at ${facts.commit_sha?.slice(0, 7)}`,
+        ...(facts.primary_language ? [`mostly ${facts.primary_language}`] : []),
+      ];
+    case "archive":
+      return [
+        plural(facts.file_count ?? 0, "file"),
+        `${formatBytes(size_bytes ?? 0)} compressed`,
+        Object.entries(facts.extensions ?? {})
+          .slice(0, 4)
+          .map(([extension, count]) => `${count} ${extension}`)
+          .join(", "),
+      ];
+    case "document":
+      return [formatBytes(size_bytes ?? 0)];
+  }
+}
+
+export default async function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
+  const { id } = await params;
+  const [me, app, statement, capabilities] = await Promise.all([
+    getMe(),
+    load(id),
+    apiGet<{ version: string; text: string }>("/applications/authorization-statement"),
+    getCapabilities(),
+  ]);
+  const can = (permission: (typeof me.permissions)[number]) => me.permissions.includes(permission);
+
+  const now = new Date().toISOString();
+  const consent = app.authorizations.map((a) => ({
+    ...a,
+    state: a.revoked_at ? "Ended" : a.expires_at < now ? "Expired" : "Active",
+  }));
+  const active = new Set(consent.filter((a) => a.state === "Active").map((a) => a.target_host));
+  const hosts = [...new Set(app.sources.flatMap((s) => (s.kind === "url" ? [s.label] : [])))];
+  const unauthorized = hosts.filter((h) => !active.has(h));
+  const auditable = app.sources.some((s) => s.kind !== "document");
+  const planned = capabilities
+    ?.filter((c) => c.id.startsWith("agent.") && c.status === "planned")
+    .sort((a, b) => a.milestone - b.milestone);
+
+  const checklist = [
+    { done: app.requirements.length > 0, label: "Expected behaviour described" },
+    { done: auditable, label: "URL or source code added" },
+    { done: active.size > 0, label: "Active testing authorized (optional)" },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        title={app.name}
+        description={app.description}
+        actions={
+          <>
+            {can("edit") && (
+              <ButtonLink href={`/applications/${app.id}/edit`} variant="secondary">
+                Edit
+              </ButtonLink>
+            )}
+            {can("delete") && (
+              <ConfirmButton
+                trigger="Delete"
+                variant="danger"
+                title={`Delete ${app.name}?`}
+                confirmLabel="Delete application"
+                method="DELETE"
+                path={`/applications/${app.id}`}
+                redirectTo="/applications"
+              >
+                This permanently deletes the application and every file uploaded to it. The activity log keeps
+                a record that it existed.
+              </ConfirmButton>
+            )}
+          </>
+        }
+      />
+
+      <div className="space-y-6">
+        <Panel title="Readiness for an audit">
+          <ul className="grid gap-3 sm:grid-cols-3">
+            {checklist.map((item) => (
+              <li key={item.label} className="flex items-start gap-2 text-sm">
+                <Badge tone={item.done ? "good" : "neutral"}>{item.done ? "Done" : "To do"}</Badge>
+                {item.label}
+              </li>
+            ))}
+          </ul>
+          {planned && planned.length > 0 && (
+            <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
+              Audits cannot run yet. The first agent ({planned[0].name.toLowerCase()}) is planned for
+              milestone {planned[0].milestone}. What you enter here is saved for it.
+            </p>
+          )}
+        </Panel>
+
+        <Panel title="Sources" description="What the agents will examine.">
+          {app.sources.length > 0 && (
+            <ul className="mb-5 divide-y divide-line border-b border-line">
+              {app.sources.map((source) => (
+                <li key={source.id} className="flex items-center justify-between gap-4 pb-3 not-first:pt-3">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium wrap-anywhere">
+                      <Badge>{sourceLabel[source.kind]}</Badge>
+                      {source.label}
+                    </p>
+                    <p className="mt-1 text-sm text-muted wrap-anywhere">
+                      {sourceFacts(source).filter(Boolean).join(" · ")}
+                    </p>
+                    {source.sha256 && (
+                      <p className="mt-1 truncate font-mono text-xs text-muted">SHA-256 {source.sha256}</p>
+                    )}
+                  </div>
+                  {can("edit") && (
+                    <ConfirmButton
+                      trigger="Remove"
+                      triggerLabel={`Remove ${source.label}`}
+                      title={`Remove ${source.label}?`}
+                      confirmLabel="Remove source"
+                      method="DELETE"
+                      path={`/applications/${app.id}/sources/${source.id}`}
+                    >
+                      {source.kind === "url"
+                        ? "If this is the last URL on its host, any testing authorization for that host also ends."
+                        : source.sha256
+                          ? "The uploaded file is permanently deleted."
+                          : "The repository itself is not affected."}
+                    </ConfirmButton>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {can("edit") ? (
+            <SourceForm applicationId={app.id} />
+          ) : (
+            !app.sources.length && <p className="text-sm text-muted">No sources have been added.</p>
+          )}
+        </Panel>
+
+        <Panel
+          title="Active security testing"
+          description="Without authorization, agents may only read what you submit and make ordinary requests. You will also have to prove you control the host before any active test runs."
+        >
+          {consent.length > 0 && (
+            <ul className="mb-5 divide-y divide-line border-b border-line">
+              {consent.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-4 pb-3 not-first:pt-3">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium wrap-anywhere">
+                      <Badge tone={a.state === "Active" ? "good" : "neutral"}>{a.state}</Badge>
+                      {a.target_host}
+                    </p>
+                    <p className="mt-1 text-sm text-muted wrap-anywhere">
+                      By {a.granted_by_email} on {formatDateTime(a.granted_at)}.{" "}
+                      {a.revoked_at
+                        ? `Ended ${formatDate(a.revoked_at)}.`
+                        : `${a.state === "Expired" ? "Expired" : "Expires"} ${formatDate(a.expires_at)}.`}
+                    </p>
+                  </div>
+                  {a.state === "Active" && can("authorize_testing") && (
+                    <ConfirmButton
+                      trigger="Revoke"
+                      triggerLabel={`Revoke authorization for ${a.target_host}`}
+                      title={`Stop active testing of ${a.target_host}?`}
+                      confirmLabel="Revoke authorization"
+                      method="POST"
+                      path={`/applications/${app.id}/authorizations/${a.id}/revoke`}
+                    >
+                      No new active tests may start. You can authorize testing again later.
+                    </ConfirmButton>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!can("authorize_testing") ? (
+            <p className="text-sm text-muted">Only workspace owners and admins can authorize testing.</p>
+          ) : unauthorized.length ? (
+            <AuthorizeForm
+              key={unauthorized.join()}
+              applicationId={app.id}
+              hosts={unauthorized}
+              statement={statement}
+            />
+          ) : (
+            <p className="text-sm text-muted">
+              {hosts.length
+                ? "Every submitted host is authorized."
+                : "Add a URL source first. Authorization always covers one specific host."}
+            </p>
+          )}
+        </Panel>
+
+        <Panel title="Context">
+          <dl className="grid gap-6 sm:grid-cols-2">
+            {[
+              ["Main purpose", app.main_purpose],
+              ["Intended audience", app.target_audience],
+              ["Testing environment", environmentLabel[app.environment]],
+            ].map(([term, value]) => (
+              <div key={term}>
+                <dt className="text-sm text-muted">{term}</dt>
+                <dd className="mt-1 wrap-anywhere">{value || "Not given"}</dd>
+              </div>
+            ))}
+            {(Object.keys(requirementLabel) as RequirementKind[]).map((kind) => {
+              const items = app.requirements.filter((r) => r.kind === kind);
+              return (
+                <div key={kind}>
+                  <dt className="text-sm text-muted">{requirementLabel[kind]}</dt>
+                  <dd className="mt-1 wrap-anywhere">
+                    {items.length ? (
+                      <ul className="list-disc space-y-1 pl-5">
+                        {items.map((r) => (
+                          <li key={r.id}>{r.text}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      "Not given"
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </Panel>
+      </div>
+    </>
+  );
+}

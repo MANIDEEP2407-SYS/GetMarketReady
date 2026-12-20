@@ -1,0 +1,48 @@
+[project]
+name = "vibe-audit-api"
+version = "0.1.0"
+description = "Vibe Audit AI API"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.168,<0.169",
+  "uvicorn[standard]>=0.58,<0.59",
+  "sqlalchemy>=2.1,<2.2",
+  "psycopg[binary]>=3.3,<3.4",
+  "alembic>=1.20,<1.21",
+  "pydantic>=2.14,<3",
+  "pydantic-settings>=2.16,<3",
+  "argon2-cffi>=25.1",
+  "python-multipart>=0.0.37",
+  "httpx>=0.29,<0.30",
+  "email-validator>=2.4",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=9.2",
+  "pytest-xdist>=3.9",
+  "ruff>=0.17",
+  "pixeltable-pgserver>=0.7.2",
+]
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["B008"]  # FastAPI declares dependencies in argument defaults
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]

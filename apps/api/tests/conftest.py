@@ -1,0 +1,136 @@
+"""Tests run against real PostgreSQL: an embedded server, or VIBE_TEST_DATABASE_URL if set.
+
+Each pytest-xdist worker has its own database. Tests do not clean up after themselves; each one
+registers its own users, which also exercises tenant isolation.
+"""
+
+import io
+import itertools
+import os
+import tempfile
+import uuid
+import zipfile
+from pathlib import Path
+
+os.environ.update(
+    VIBE_ENVIRONMENT="test",
+    VIBE_DATABASE_URL="set-by-fixture",
+    VIBE_STORAGE_ROOT=tempfile.mkdtemp(prefix="vibe-test-objects-"),
+    VIBE_ARGON2_TIME_COST="1",
+    VIBE_ARGON2_MEMORY_KIB="1024",
+)
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from vibe_audit.core.database import get_engine
+from vibe_audit.core.settings import get_settings
+from vibe_audit.dev import migrate
+
+PASSWORD = "correct horse battery"
+
+
+@pytest.fixture(scope="session")
+def database(tmp_path_factory, worker_id):
+    server = None
+    admin_url = os.environ.get("VIBE_TEST_DATABASE_URL")
+    if not admin_url:
+        import pixeltable_pgserver
+
+        # Workers share one server; the package counts its users and stops it after the last one.
+        shared = tmp_path_factory.getbasetemp()
+        shared = shared.parent if worker_id != "master" else shared
+        server = pixeltable_pgserver.get_server(shared / "postgres", cleanup_mode="stop")
+        admin_url = server.get_uri()
+
+    name = f"vibe_test_{worker_id}"
+    with psycopg.connect(admin_url, autocommit=True) as connection:
+        connection.execute(f"drop database if exists {name} with (force)")
+        connection.execute(f"create database {name}")
+    url = admin_url.rsplit("/", 1)[0] + f"/{name}"
+    migrate(url)
+    os.environ["VIBE_DATABASE_URL"] = url
+    get_settings.cache_clear()
+    yield url
+    get_engine().dispose()
+    if server:
+        server.cleanup()
+
+
+@pytest.fixture(scope="session")
+def app(database):
+    from vibe_audit.main import create_app
+
+    return create_app()
+
+
+@pytest.fixture
+def db(database):
+    with Session(get_engine(), expire_on_commit=False) as session:
+        yield session
+
+
+_ips = itertools.count(1)
+
+
+class Api:
+    """A browser-like client with its own address and cookies."""
+
+    def __init__(self, app):
+        n = next(_ips)
+        self.http = TestClient(
+            app,
+            base_url="http://localhost:3000",
+            headers={"Origin": "http://localhost:3000"},
+            client=(f"10.0.{n // 256}.{n % 256}", 5000),
+        )
+        self.email = f"user-{uuid.uuid4().hex[:12]}@example.com"
+
+    def __getattr__(self, name):
+        method = getattr(self.http, name)
+        return lambda path, **kw: method(f"/api/v1{path}", **kw)
+
+    def register(self):
+        body = {"email": self.email, "display_name": "Dev", "password": PASSWORD}
+        response = self.post("/auth/register", json=body)
+        assert response.status_code == 201, response.text
+        return self
+
+    def create_app(self, **overrides):
+        body = {"name": "Shop", "description": "Sells things"} | overrides
+        response = self.post("/applications", json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def upload(self, application_id, data, kind="archive", name="code.zip"):
+        return self.post(
+            f"/applications/{application_id}/sources/upload",
+            data={"kind": kind},
+            files={"file": (name, data)},
+        )
+
+
+@pytest.fixture
+def client(app):
+    return lambda: Api(app)
+
+
+@pytest.fixture
+def user(client):
+    return client().register()
+
+
+@pytest.fixture
+def stored_files():
+    root = Path(os.environ["VIBE_STORAGE_ROOT"])
+    return lambda: {p.name for p in root.rglob("*") if p.is_file()}
+
+
+def make_zip(files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()

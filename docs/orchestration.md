@@ -1,0 +1,57 @@
+# Orchestration workflow
+
+The Chief Intelligence Agent is a deterministic state machine that calls a model at specific decision points. It is not a free-running model loop. This makes runs resumable, testable and bounded. Built in M2 (single agent) and completed in M6.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Queued
+  Queued --> Profiling: worker claims audit
+  Profiling --> Planning: stack, routes, features inventoried
+  Planning --> Investigating: plan and budget fixed
+  Investigating --> Reconciling: all runs finished, failed or timed out
+  Reconciling --> Investigating: follow-up needed and budget remains
+  Reconciling --> Scoring
+  Scoring --> Reporting
+  Reporting --> Complete
+  Investigating --> Cancelled: user cancels
+  Profiling --> Failed
+  Planning --> Failed
+```
+
+## Stages
+
+1. **Profile.** Deterministic inventory of the immutable source snapshot (commit SHA or archive hash).
+2. **Plan.** Choose tasks per agent from available inputs. No source means no SAST, which is recorded as *not covered* rather than *clean*.
+3. **Investigate.** Agents run in parallel with separate budgets. One failing agent does not fail the audit; its dimension is reported as incomplete.
+4. **Share.** Agents publish typed facts (for example, "endpoint `/api/orders` found"). The orchestrator routes relevant ones to others as new tasks.
+5. **Reconcile.** Merge by fingerprint. For contradictions, runtime evidence outranks static, and static outranks inference. Unsettled conflicts trigger one targeted follow-up, then remain visible as *disputed*.
+6. **Score and prioritise.**
+7. **Report.** Every statement links to finding and evidence IDs.
+
+## Limits
+
+| Limit | Default |
+|---|---|
+| Wall clock per audit | 45 min |
+| Follow-up rounds | 2 |
+| Task retries | 2, only for infrastructure errors |
+| Model spend per audit | Configurable; the audit stops scheduling at 100% |
+| Improvement loop iterations (M8) | 3, with human approval at each |
+
+## Scoring (M6)
+
+Rules are versioned configuration, and each score stores the version it used.
+
+- A dimension starts at 100. Each verified finding deducts by severity: critical 40, high 20, medium 8, low 2, with diminishing returns for repeats of the same rule.
+- Hypotheses deduct nothing. They are listed as unverified.
+- Below 40% coverage, a dimension has no score.
+- Overall readiness is a weighted mean (security 35, functional 30, network 15, product 20) and then gated:
+  - any verified critical caps it at 39;
+  - any verified high security finding caps it at 69;
+  - any missing dimension makes it *provisional*.
+
+So a strong UX score cannot hide a critical vulnerability.
+
+**Priority** = Impact (1-5) x Likelihood (0-1) x Confidence (0-1) / effort factor (small 1, medium 1.5, large 2.5). The report shows each factor. Verified criticals always sort first.
+
+**Version comparison (Module 10E).** Two audits are compared on the intersection of their coverage and under one rules version. Differences outside that intersection are shown separately as coverage or configuration changes, not code changes.

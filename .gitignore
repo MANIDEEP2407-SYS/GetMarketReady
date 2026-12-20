@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.venv/
+.data/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.tsbuildinfo
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example

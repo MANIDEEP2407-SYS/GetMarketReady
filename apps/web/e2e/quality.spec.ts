@@ -1,0 +1,47 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+import { createApplication, signUp } from "./helpers";
+
+async function check(page: Page, name: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  const summary = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`);
+  expect.soft(summary, `${name}: accessibility`).toEqual([]);
+
+  for (const width of [320, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect.soft(overflow, `${name}: sideways scrolling at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+test("public pages", async ({ page }) => {
+  for (const path of ["/", "/roadmap", "/sign-in", "/sign-up"]) {
+    await page.goto(path);
+    await check(page, path);
+  }
+});
+
+test("signed-in pages", async ({ page }) => {
+  await signUp(page);
+  await createApplication(page, "AnApplicationWithOneExtremelyLongUnbrokenNameToTestWrapping");
+  await page.getByLabel("Public URL").fill("https://shop.example.com/a-long-path-to-wrap/on-small-screens");
+  await page.getByRole("button", { name: "Add URL" }).click();
+  await expect(page.getByText("not visited yet")).toBeVisible();
+  await check(page, "application");
+  for (const path of ["/dashboard", "/applications", "/applications/new", "/activity"]) {
+    await page.goto(path);
+    await check(page, path);
+  }
+});
+
+test("roadmap shows planned work as planned", async ({ page }) => {
+  await page.goto("/roadmap");
+  await expect(page.getByRole("listitem").filter({ hasText: "Security agent" })).toContainText("Planned");
+  await expect(page.getByRole("listitem").filter({ hasText: "Activity log" })).toContainText("Available");
+});
