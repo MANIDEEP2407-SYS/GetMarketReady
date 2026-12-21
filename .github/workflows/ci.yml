@@ -49,8 +49,8 @@ jobs:
         run: .venv/bin/python -m playwright install --with-deps chromium
       - name: Lint
         run: |
-          .venv/bin/ruff check src tests
-          .venv/bin/ruff format --check src tests
+          .venv/bin/ruff check src tests scripts
+          .venv/bin/ruff format --check src tests scripts
       - name: Tests
         env:
           VIBE_TEST_DATABASE_URL: ${{ env.CI_DATABASE_URL }}
@@ -74,6 +74,40 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+
+  images:
+    name: Production images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE: docker compose --env-file deploy/production.env -f deploy/docker-compose.yml
+    steps:
+      - uses: actions/checkout@v5
+      - name: Settings that exist only in this job
+        run: |
+          {
+            echo "VIBE_DOMAIN=localhost"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+            echo "VIBE_ENCRYPTION_KEYS=ci:$(openssl rand -base64 32)"
+          } > deploy/production.env
+          mkdir -m 777 deploy/backups
+      - name: Build and start
+        run: $COMPOSE up -d --build --wait --wait-timeout 180
+      - name: Pages and API answer through the proxy
+        run: |
+          curl -fsSk --retry 10 --retry-all-errors https://localhost/api/v1/health
+          curl -fsSk --retry 10 --retry-all-errors https://localhost/sign-in > /dev/null
+      - name: Chromium starts in the worker
+        run: >-
+          $COMPOSE exec -T worker python -c "from playwright.sync_api import sync_playwright as p;
+          s = p().start(); s.chromium.launch().close(); s.stop()"
+      - name: Back up and check the backup
+        run: |
+          $COMPOSE run --rm ops backup /backups/ci
+          $COMPOSE run --rm ops check-backup /backups/ci
+      - name: Logs
+        if: failure()
+        run: $COMPOSE logs --tail 100
 
   e2e:
     name: Browser tests

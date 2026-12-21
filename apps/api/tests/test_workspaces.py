@@ -2,16 +2,18 @@
 
 import re
 import threading
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from builder_fixtures import PROMPT, BuilderProvider
 from conftest import FakeProvider, make_zip
 from vibe_audit.audits.models import Audit
+from vibe_audit.core.database import get_engine
 from vibe_audit.core.mail import get_mailer
 from vibe_audit.core.settings import get_settings
 from vibe_audit.identity.models import Invitation, Membership, User
@@ -221,6 +223,40 @@ def test_two_owners_cannot_demote_each_other_at_once(user, join, db):
     assert sorted(statuses) == [204, 403]
     roles = db.scalars(select(Membership.role).where(Membership.workspace_id == workspace)).all()
     assert sorted(roles) == ["owner", "viewer"]
+
+
+def test_someone_demoted_while_inviting_cannot_finish(user, join, db, client):
+    """The role was enough when the request came in, and no longer is when its turn comes."""
+    admin = join(user, "admin")
+    workspace, admin_id = uuid.UUID(me(user)["workspace_id"]), user_id(db, admin)
+    guest, replies = client().register().email, []
+    quotas.lock(db, workspace)
+
+    def ask():
+        body = {"email": guest, "role": "member"}
+        replies.append(admin.post("/workspace/invitations", json=body))
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    waiting = text(
+        "select count(*) from pg_stat_activity "
+        "where wait_event_type = 'Lock' and datname = current_database()"
+    )
+    deadline = time.monotonic() + 10
+    with get_engine().connect() as other:
+        while not other.scalar(waiting) and time.monotonic() < deadline:
+            other.rollback()
+            time.sleep(0.02)
+        assert other.scalar(waiting) == 1
+    db.execute(
+        update(Membership)
+        .where(Membership.workspace_id == workspace, Membership.user_id == admin_id)
+        .values(role="viewer")
+    )
+    db.commit()
+    asking.join()
+    assert replies[0].status_code == 403
+    assert db.scalar(select(Invitation.id).where(Invitation.email == guest)) is None
 
 
 def test_removal_ends_access_at_once_and_members_may_leave(user, join, db):

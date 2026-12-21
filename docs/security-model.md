@@ -19,7 +19,13 @@
 | Findings | Secrets copied into the audit record | Lines with a credential are stored as "[line withheld]" unless the redactor already masked the value; credential files are reported by name and never read; a served `/.env` is only counted for `KEY=value` lines and never stored | M3 |
 | Generated code (M7) | Model-written code harming the platform or its users; endless autonomous changes; runaway spend | Written only after a person approves the plan; one step per action and one step at a time; strict reply schemas and file rules (relative paths only, no `..`, `node_modules`, `.git` or hidden files, text suffixes, size and count limits); immutable versions, restore makes a new one; never executed; files served as `text/plain` with `nosniff` and a `sandbox` CSP, and only paths in the version's manifest; per-project model budget that counts all earlier spending. Audited through the unchanged pipeline (ADR 0009) | M7 |
 | Improvement loop (M8) | Unapproved or endless changes; a false "resolved" that hides an open vulnerability | Every step needs a person with `edit`; one open cycle per application and a cycle limit; only apps the Builder made are changed, as new versions; outcomes come from fixed rules, and a finding that was not really checked again is never called resolved | M8 |
-| Third-party credentials | Disclosure | No credentials are accepted yet. From M2: envelope encryption, values write-only over the API, never included in prompts | planned |
+| Stored files and secrets (M9) | Stolen disk, bucket or backup; planted or swapped files | AES-256-GCM with a key per file, bound to its place; production refuses files that were never encrypted; keys come from the configuration and are never in a backup; key rotation | M9 |
+| Account recovery (M9) | Takeover through a mailbox; guessing codes; reused links | Links work once and expire; a reset ends every session but leaves two-step sign-in on; each code works once; 20 wrong codes a day; the password is asked again before a change to how the account is protected | M9 |
+| Members (M9) | Escalation through invitations or role changes | Nobody acts on or invites above their own role; checked under a lock; the last owner cannot leave; an invitation works only for the invited address; removing someone revokes the CI tokens they made | M9 |
+| Resources (M9) | One workspace using up the service | Quotas for members, applications, projects, audits a day, storage and model cost, taken under a lock | M9 |
+| CI tokens (M9) | A leaked token | Works for one application and only to start a CI audit or read its verdict; hashed, expires, can be revoked | M9 |
+| Visitor addresses (M9) | A made-up `X-Forwarded-For` to get past sign-in limits | Believed only from the proxy's own address | M9 |
+| Third-party credentials | Disclosure | No credentials for other services are accepted. When they are (GitHub App): encrypted as above, write-only over the API, never in prompts | planned |
 | Submitted code | Sandbox escape, network pivot | Not executed anywhere. When it is: rootless containers, read-only root, no host mounts, dropped capabilities, seccomp, CPU/memory/time limits, default-deny egress; gVisor or microVM for shared hosting | planned (needs a container runtime) |
 
 ## Authorization for active testing
@@ -47,12 +53,15 @@ Never permitted, with or without authorization: denial of service, destructive p
 ## Known limits
 
 - Generated apps are stored but cannot be run or tested here: that needs the sandbox runner. Downloading and running one is the user's own decision, on their own machine.
-- Uploaded files are stored unencrypted on the API host's disk. Use volume encryption until the S3 driver with server-side encryption lands in M9.
-- Registration reveals whether an email is already registered. Closing that needs email verification, planned for M9.
-- There is no password reset or MFA yet (M9).
+- Nobody outside the project has reviewed its security. Do that before opening it to the public.
+- Registration still reveals whether an email address is registered. Password reset does not.
+- The database itself is not encrypted by the application, apart from two-step secrets. It holds names, addresses, findings and code excerpts. Use an encrypted disk.
+- Someone who loses their phone and their recovery codes needs the operator, and there is no tool for that yet.
+- The CI gate trusts the branch names a build sends: someone who can edit the workflow can avoid it. It compares at most ten lines per rule and file. A new advisory for an unchanged dependency looks new until the base branch is audited again.
+- New Builder versions count towards the storage quota but are not stopped by it. The limit on versions per project bounds them.
 - The development database created by `vibe_audit.dev` trusts local connections. It must never be used outside a developer machine.
 - The worker runs submitted-source analysis in-process, without a sandbox. It only reads files as text and never executes them; anything that runs submitted code waits for the sandbox runner, which needs a container runtime this installation does not have.
-- Journey scripts store their test data (such as a test account's password) in plain text, visible to everyone in the workspace. The UI says to use test data only; encrypted test credentials are planned with M9's secret storage.
+- Journey scripts store their test data (such as a test account's password) in plain text, visible to everyone in the workspace. The UI says to use test data only. They are encrypted in backups, but not in the database.
 - The Functional agent's browser runs the tested site's JavaScript inside the worker process, contained by Chromium's sandbox and the egress proxy. A shared deployment should run it in a separate container.
 - Page outlines sent to the language model include visible text such as headings and button labels. A page that shows personal data in those places would send it to the model provider; audit test environments with test data.
 - The certificate check opens its own TLS connection (outside the guarded HTTP client) but applies the same address rules to every resolved address.

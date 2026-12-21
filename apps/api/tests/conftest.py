@@ -9,8 +9,11 @@ import io
 import itertools
 import os
 import tempfile
+import threading
+import time
 import uuid
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 os.environ.update(
@@ -26,6 +29,7 @@ os.environ.update(
 
 import psycopg
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -162,6 +166,28 @@ def mailbox():
         return [m for m in messages if m["To"] == address]
 
     return read
+
+
+@contextmanager
+def serve(app):
+    """The address of a real server, for what a test client cannot show."""
+    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+    running = uvicorn.Server(config)
+    thread = threading.Thread(target=running.run)
+    thread.start()
+    while not running.started:
+        time.sleep(0.02)
+    try:
+        yield f"http://127.0.0.1:{running.servers[0].sockets[0].getsockname()[1]}"
+    finally:
+        running.should_exit = True
+        thread.join()
+
+
+@pytest.fixture
+def server(app):
+    with serve(app) as address:
+        yield address
 
 
 class FakeProvider:

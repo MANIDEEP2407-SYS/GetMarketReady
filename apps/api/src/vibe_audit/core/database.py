@@ -1,6 +1,9 @@
-from collections.abc import Iterator
+import asyncio
+from collections.abc import AsyncIterator
 from functools import lru_cache
+from weakref import WeakKeyDictionary
 
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Engine, MetaData, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session
 
@@ -28,10 +31,31 @@ def normalise_url(url: str) -> str:
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(normalise_url(get_settings().database_url), pool_pre_ping=True)
+    settings = get_settings()
+    return create_engine(
+        normalise_url(settings.database_url),
+        pool_pre_ping=True,
+        pool_size=settings.database_pool_size,
+        max_overflow=0,
+    )
 
 
-def get_db() -> Iterator[Session]:
-    """One session per request. Services commit explicitly; anything else rolls back."""
-    with Session(get_engine(), expire_on_commit=False) as session:
-        yield session
+_places: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = WeakKeyDictionary()
+
+
+async def get_db() -> AsyncIterator[Session]:
+    """One session per request. Services commit explicitly; anything else rolls back.
+
+    A request waits here, without occupying a thread, until a connection is free for it. It keeps
+    that connection between steps, and each step needs a thread: if requests waited for a
+    connection inside a thread instead, they could take every thread and those that already have
+    a connection could never finish.
+    """
+    loop = asyncio.get_running_loop()
+    places = _places.setdefault(loop, asyncio.Semaphore(get_settings().database_pool_size))
+    async with places:
+        session = Session(get_engine(), expire_on_commit=False)
+        try:
+            yield session
+        finally:
+            await run_in_threadpool(session.close)

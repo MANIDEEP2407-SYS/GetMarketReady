@@ -37,7 +37,7 @@ flowchart LR
 | Web (Next.js, TypeScript, Tailwind) | UI. Holds no business rules and no database access. | M1 |
 | API (FastAPI) | Auth, tenancy, submissions, audit log, starting and reading audits. | M1, M2 |
 | PostgreSQL | System of record. | M1 |
-| Object storage | Uploaded archives, documents, evidence blobs, reports. Local disk driver in M1, S3 driver in M9. | M1 (local) |
+| Object storage | Uploaded archives, documents, evidence blobs, reports. Local disk or S3, encrypted by the application ([ADR 0011](adr/0011-production-security-and-operations.md)). | M1 (local), M9 (S3, encryption) |
 | Worker (`python -m vibe_audit.jobs.worker`) | Runs audits from a PostgreSQL job queue ([ADR 0004](adr/0004-postgres-job-queue.md)). Same code base and image as the API. | M2 |
 | Sandbox runner | Runs tools and submitted code in isolated containers. | planned: needs a container runtime with gVisor or microVM isolation |
 
@@ -74,6 +74,11 @@ vibe_audit/
                  immutable versions, diffs, audit of a version              M7
   improvements/  improvement cycles: chosen findings, approved fix,
                  re-audit, outcome rules                                    M8
+  core/crypto.py, mail.py, storage/encrypted.py, s3.py  encryption at rest, mail, S3   M9
+  identity/      + account security, two-step sign-in, members, invitations  M9
+  usage/         workspace quotas                                            M9
+  ci/            CI tokens, CI audits, the gate's verdict                    M9
+  ops.py         backup, restore, key rotation, clean-up                     M9
   --- planned ---
   orchestration/ planning and parallel agents (they run one after another today)
   agents/        (the Security, Functional and Product agents live in audits/ for now)
@@ -90,6 +95,8 @@ Dependency rule: `core` imports no sibling. Feature modules may import `core`, `
 apps/api/            FastAPI service, Alembic migrations, pytest suite
 apps/web/            Next.js app
 docs/                architecture, schema, contracts, milestones, ADRs
+ci-gate/             GitHub Action that runs the gate
+deploy/              production setup for one host (docs/operations.md)
 docker-compose.yml   PostgreSQL for container-based development
 .claude/launch.json  one-click dev servers
 ```
@@ -114,11 +121,13 @@ Git is a source of context for all agents rather than a fifth scorer. It arrives
 | G1 | GitHub App, private repositories, read-only clone, history, feature-to-file map | M2 |
 | G2 | Webhooks, changed-component routing, targeted pull request review, commit comparison | M6 |
 | G3 | Fix branches, diffs, verification evidence, pull request creation | needs G1 |
-| G4 | GitHub Action, blocking rules, trend dashboard | M9 |
+| G4 | GitHub Action and blocking rules (M9). The trend dashboard is not built | M9 |
 
 Permissions start at `metadata:read` and `contents:read`. `checks:write` and `pull_requests:write` are requested when a user enables PR review, and `contents:write` only when they enable fixes. Blocking rules may reference only *verified* findings that are new relative to the base branch.
 
 `scm/` exposes a `RepositoryProvider` interface (list, read, diff, comment, branch, commit, open PR), which is where GitLab and Bitbucket would plug in.
+
+In production, a proxy sends `/api` straight to the API, on the same origin ([operations.md](operations.md)).
 
 ## 7. Platform security
 

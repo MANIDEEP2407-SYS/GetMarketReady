@@ -5,6 +5,7 @@ const apiOrigin = process.env.API_ORIGIN ?? "http://127.0.0.1:8000";
 // Cache Components stay off: almost every route shows private data, which must render per request.
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  output: "standalone", // apps/web/Dockerfile
   devIndicators: { position: "bottom-right" },
   // Next cuts proxied bodies off at 10 MB by default. This must stay above the API's own upload
   // limit (VIBE_MAX_ARCHIVE_BYTES plus 1 MB), so that the API is the one to refuse large files.

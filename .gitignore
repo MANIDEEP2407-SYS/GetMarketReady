@@ -12,3 +12,5 @@ playwright-report/
 .env
 .env.*
 !.env.example
+deploy/production.env
+deploy/backups/

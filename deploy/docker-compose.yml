@@ -1,0 +1,142 @@
+# One-host production setup. See docs/operations.md before the first start.
+#
+#     docker compose --env-file deploy/production.env -f deploy/docker-compose.yml up -d --build
+#
+# Only the proxy is reachable from outside.
+name: vibe-audit
+
+x-api: &api
+  build: ../apps/api
+  image: vibe-audit-api
+  env_file: production.env
+  environment: &api-environment
+    VIBE_ENVIRONMENT: production
+    VIBE_DATABASE_URL: postgresql://vibe:${POSTGRES_PASSWORD:?}@postgres:5432/vibe_audit
+    VIBE_STORAGE_ROOT: /data/objects
+    VIBE_ALLOWED_ORIGINS: '["https://${VIBE_DOMAIN:?}"]'
+  volumes:
+    - objects:/data
+  read_only: true
+  tmpfs:
+    - /tmp
+    - /home/vibe
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  proxy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    environment:
+      VIBE_DOMAIN: ${VIBE_DOMAIN:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    networks:
+      front:
+        ipv4_address: 172.30.0.2
+    depends_on: [api, web]
+    restart: unless-stopped
+
+  # Pages. The browser's own /api requests go from the proxy straight to the API.
+  web:
+    build: ../apps/web
+    image: vibe-audit-web
+    environment:
+      API_ORIGIN: http://api:8000
+    networks: [front]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    # The proxy's address, and only that one: a visitor could otherwise send a made-up
+    # X-Forwarded-For header and get past the sign-in limits.
+    command: >-
+      uvicorn --factory vibe_audit.main:create_app --host 0.0.0.0 --port 8000 --workers 2 --no-server-header
+      --forwarded-allow-ips 172.30.0.2
+    networks: [front, data]
+    mem_limit: 2g
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *api
+    command: python -m vibe_audit.jobs.worker
+    # Chromium needs shared memory. The limits keep one audit from taking the whole host.
+    shm_size: 1g
+    mem_limit: 4g
+    pids_limit: 512
+    cpus: 2
+    stop_grace_period: 1m
+    networks: [data, outside]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  migrate:
+    <<: *api
+    command: python -m vibe_audit.ops migrate
+    networks: [data]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Operator commands: docker compose ... run --rm ops backup /backups/2027-01-01
+  ops:
+    <<: *api
+    entrypoint: ["python", "-m", "vibe_audit.ops"]
+    command: ["--help"]
+    profiles: [ops]
+    restart: "no"
+    volumes:
+      - objects:/data
+      - ${VIBE_BACKUP_FOLDER:-./backups}:/backups
+    networks: [data, outside]
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: vibe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: vibe_audit
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [data]
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibe -d vibe_audit"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+networks:
+  front:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.128/25 # for the others, so that none can take the proxy's address
+  # No route to the internet, so the database can neither be reached from it nor call out.
+  data:
+    internal: true
+  outside:
+
+volumes:
+  postgres:
+  objects:
+  certificates:

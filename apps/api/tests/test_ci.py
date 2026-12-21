@@ -12,7 +12,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-import uvicorn
 from sqlalchemy import select, update
 
 from conftest import make_zip
@@ -311,19 +310,6 @@ def test_refused_submissions_leave_nothing_behind(app, build, stored_files):
 
 
 # --- the script, against a real server and a real repository -------------------------------------
-
-
-@pytest.fixture
-def server(app):
-    config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
-    running = uvicorn.Server(config)
-    thread = threading.Thread(target=running.run)
-    thread.start()
-    while not running.started:
-        time.sleep(0.02)
-    yield f"http://127.0.0.1:{running.servers[0].sockets[0].getsockname()[1]}"
-    running.should_exit = True
-    thread.join()
 
 
 @pytest.fixture

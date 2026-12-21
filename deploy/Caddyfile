@@ -1,0 +1,11 @@
+# Caddy obtains and renews the certificate itself. It also replaces any X-Forwarded-For header a
+# visitor sends with their real address.
+{$VIBE_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

@@ -88,27 +88,37 @@ class EncryptedObjectStore:
     def open(self, key: str) -> BinaryIO:
         """The plain object, in memory: uploads are capped at 100 MB, and a decrypted copy on
         disk would defeat the purpose."""
+        out = io.BytesIO()
+        for chunk in self.chunks(key):
+            out.write(chunk)
+        out.seek(0)
+        return out
+
+    def chunks(self, key: str) -> Iterator[bytes]:
+        """The plain object piece by piece. Each piece is genuine, but only a reader that reaches
+        the end without an error knows that nothing was cut off."""
         with self.inner.open(key) as raw:
             magic = raw.read(4)
             if magic != MAGIC:
-                if self.allow_plain:
-                    return io.BytesIO(magic + raw.read())
-                raise DecryptionError(f"object {key} is not encrypted")
+                if not self.allow_plain:
+                    raise DecryptionError(f"object {key} is not encrypted")
+                yield magic
+                while plain := raw.read(CHUNK):
+                    yield plain
+                return
             wrapped = raw.read(int.from_bytes(raw.read(2), "big"))
-            cipher = AESGCM(self.keyring.decrypt(wrapped, f"object:{key}"))
-            out, number = io.BytesIO(), 0
+            cipher, number = AESGCM(self.keyring.decrypt(wrapped, f"object:{key}")), 0
             sealed = raw.read(CHUNK + TAG)
             while True:
                 following = raw.read(CHUNK + TAG)
                 try:
-                    out.write(cipher.decrypt(_nonce(number, last=not following), sealed, None))
+                    plain = cipher.decrypt(_nonce(number, last=not following), sealed, None)
                 except (InvalidTag, ValueError):
                     raise DecryptionError(f"object {key} was altered") from None
+                yield plain
                 if not following:
-                    break
+                    return
                 number, sealed = number + 1, following
-        out.seek(0)
-        return out
 
     def is_current(self, key: str) -> bool:
         """Whether the object is encrypted under the current key."""

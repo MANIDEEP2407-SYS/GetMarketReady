@@ -95,6 +95,19 @@ erDiagram
 | `improvement_findings` | Each chosen finding and its outcome (resolved, not_resolved, regressed, not_checked), a note, what the decision rests on, and the follow-up's findings and evidence | Composite FKs: the finding must belong to the cycle's baseline audit; an outcome needs a note and a decision time |
 | `findings` unique (id, audit_id) | Target of the foreign key above | |
 
+## Implemented in Milestone 9
+
+| Table or column | Purpose | Notable constraints |
+|---|---|---|
+| `users.email_verified_at`, `totp_secret`, `totp_enabled_at`, `totp_last_step` | Confirmed address and two-step sign-in | The secret is encrypted and bound to the user; it cannot be on without a secret (check); the last step makes each code work once |
+| `sessions.ip`, `user_agent` | Shown to the owner on the Account page | |
+| `account_tokens` | Emailed links: confirm an address, reset a password | Only a hash is stored; purpose checked; used by deleting the row, so a link works once |
+| `recovery_codes` | One-time codes for two-step sign-in | Only a hash is stored |
+| `invitations` | An address invited to a workspace with a role | Only a hash of the link's token is stored; one open invitation per address and workspace |
+| `usage_days` | Audits started and model cost per workspace and day | One row per workspace and day; survives the deletion of what caused it |
+| `ci_tokens` | What a build signs in with, for one application | Only a hash is stored; expiry and revocation |
+| `ci_runs` | Branch, commit, base branch and baseline of one CI audit | One per audit; the archive is deleted once a later run replaces it |
+
 ## Planned
 
 Created in the milestone that first writes to them, so there are no empty tables implying features that do not exist.

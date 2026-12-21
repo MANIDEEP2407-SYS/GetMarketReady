@@ -18,6 +18,9 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "production"] = "development"
     database_url: str
+    # Per process, and also how many requests one process works on at once. All API and worker
+    # processes together must stay under PostgreSQL's max_connections (100 by default).
+    database_pool_size: int = 15
     storage_driver: Literal["local", "s3"] = "local"
     storage_root: Path = Path(".data/objects")
     # S3 credentials come from the AWS SDK's own lookup, never from these settings.
@@ -94,6 +97,9 @@ class Settings(BaseSettings):
     max_pages_per_audit: int = 8
     product_lcp_poor_ms: int = 4000
     product_cls_poor: float = 0.25
+
+    # Where pg_dump and pg_restore are, if not on the PATH (vibe_audit/ops.py).
+    postgres_bin: Path | None = None
 
     # Background work
     worker_poll_seconds: float = 1.0

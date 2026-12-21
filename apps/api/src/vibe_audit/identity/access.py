@@ -18,7 +18,9 @@ from vibe_audit.identity.security import digest
 
 WORKSPACE_COOKIE = "vibe_workspace"
 
-Db = Annotated[Session, Depends(get_db)]
+# "function": released before the response is sent, so neither a slow visitor nor mail sent after
+# the response keeps a connection from others.
+Db = Annotated[Session, Depends(get_db, scope="function")]
 Config = Annotated[Settings, Depends(get_settings)]
 
 
