@@ -6,9 +6,14 @@ Fake credentials are assembled at runtime so that no token-shaped string sits in
 import http.server
 import json
 import threading
+import uuid
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 
 from conftest import make_zip
+from vibe_audit.applications.models import HostVerification, Source, TestAuthorization
+from vibe_audit.core.settings import get_settings
+from vibe_audit.net.guarded import make_prober
 
 FAKE_STRIPE = "sk_" + "live_" + "a1B2c3D4" * 3
 FAKE_AWS = "AKIA" + "Z7Q4" * 4
@@ -238,3 +243,60 @@ def site(mode: str = "insecure", *, token: str | None = None, redirect_to: str |
     finally:
         server.shutdown()
         server.server_close()
+
+
+# --- an authorized, verified loopback host ----------------------------------------------------
+
+
+def loopback_settings(**extra):
+    return get_settings().model_copy(
+        update={"probe_allow_loopback": True, "probe_min_interval_seconds": 0, **extra}
+    )
+
+
+def live_app(user, db, url, *, authorize=True, verify=True, token="t0ken"):
+    """An application whose URL source points at a local server. The API refuses loopback URLs,
+    so the rows are written directly, as an authorized and verified host would have them."""
+    app_id = user.create_app()["id"]
+    workspace_id = uuid.UUID(user.get("/auth/me").json()["workspace_id"])
+    application_id = uuid.UUID(app_id)
+    db.add(
+        Source(
+            workspace_id=workspace_id,
+            application_id=application_id,
+            kind="url",
+            label=url,
+            locator=url,
+            facts={"host": "127.0.0.1"},
+        )
+    )
+    now = datetime.now(UTC)
+    if authorize:
+        db.add(
+            TestAuthorization(
+                workspace_id=workspace_id,
+                application_id=application_id,
+                target_host="127.0.0.1",
+                statement_version="test",
+                statement="test",
+                granted_by_email=user.email,
+                granted_at=now,
+                expires_at=now + timedelta(days=1),
+            )
+        )
+    if verify:
+        db.add(
+            HostVerification(
+                workspace_id=workspace_id,
+                application_id=application_id,
+                host="127.0.0.1",
+                token=token,
+                verified_at=now,
+            )
+        )
+    db.commit()
+    return app_id
+
+
+def probers_for(settings):
+    return lambda scope: make_prober(scope, settings)

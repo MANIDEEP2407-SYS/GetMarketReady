@@ -10,12 +10,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from sqlalchemy import select
-
 from vibe_audit.analysis import dependencies, probes, sast
 from vibe_audit.analysis.security_rules import SECURITY_RULES
-from vibe_audit.applications.models import HostVerification, TestAuthorization
 from vibe_audit.audits.models import FindingEvidence, FindingRecord
+from vibe_audit.audits.targets import gate
 from vibe_audit.contracts import (
     AgentId,
     AgentResult,
@@ -343,63 +341,18 @@ class SecurityAgent:
                 )
             )
             return
-        now = datetime.now(UTC)
         for entry in urls:
             host, check = entry["host"], f"Passive checks of {entry['host']}"
-            authorized = p.db.scalar(
-                select(TestAuthorization.id).where(
-                    TestAuthorization.application_id == p.audit.application_id,
-                    TestAuthorization.target_host == host,
-                    TestAuthorization.revoked_at.is_(None),
-                    TestAuthorization.expires_at > now,
-                )
-            )
-            if not authorized:
+            target = gate(p, entry)
+            if not target.open:
                 self.coverage.append(
-                    CoverageItem(
-                        check=check,
-                        performed=False,
-                        reason="Testing of this host is not authorized, or consent ended.",
-                    )
-                )
-                continue
-            verification = p.db.scalar(
-                select(HostVerification).where(
-                    HostVerification.application_id == p.audit.application_id,
-                    HostVerification.host == host,
-                )
-            )
-            if not verification:
-                self.coverage.append(
-                    CoverageItem(
-                        check=check,
-                        performed=False,
-                        reason="Control of this host has not been proven.",
-                    )
+                    CoverageItem(check=check, performed=False, reason=target.reason)
                 )
                 continue
             allow_loopback = p.settings.probe_allow_loopback
-            base = probes.target_base(entry["locator"], allow_loopback=allow_loopback)
+            p.progress(f"Running passive checks of {host}.", agent=AGENT)
             with p.probers({host}) as prober:
-                problem = probes.check_token(prober, base, verification.token)
-                if problem:
-                    self.coverage.append(
-                        CoverageItem(
-                            check=check,
-                            performed=False,
-                            reason=f"Proof of control failed at audit time: {problem}.",
-                        )
-                    )
-                    p.progress(
-                        f"Skipped {host}: proof of control failed ({problem}).",
-                        level="warn",
-                        agent=AGENT,
-                    )
-                    continue
-                p.progress(
-                    f"Proof of control confirmed for {host}; running passive checks.", agent=AGENT
-                )
-                result = probes.run(prober, base, allow_loopback=allow_loopback)
+                result = probes.run(prober, target.base, allow_loopback=allow_loopback)
             for done in result.performed:
                 self.coverage.append(CoverageItem(check=f"{host}: {done}", performed=True))
             for skipped, reason in result.skipped.items():

@@ -9,6 +9,7 @@ import { auditStateLabel, auditStateTone, environmentLabel, requirementLabel, so
 import type { Application, AuditSummary, RequirementKind, Source } from "@/lib/types";
 
 import { AuthorizeForm } from "./authorize-form";
+import { Journeys } from "./journeys";
 import { SourceForm } from "./source-form";
 import { StartAuditButton } from "./start-audit";
 import { VerifyHost } from "./verify-host";
@@ -76,6 +77,10 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
       done: app.verifications.some((v) => v.verified_at && active.has(v.host)),
       label: "Control of an authorized host proven (optional)",
     },
+    {
+      done: app.journeys.some((j) => j.status === "approved"),
+      label: "Journeys written for the live site (optional)",
+    },
   ];
 
   return (
@@ -110,7 +115,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
       <div className="space-y-6">
         <Panel title="Readiness for an audit">
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {checklist.map((item) => (
               <li key={item.label} className="flex items-start gap-2 text-sm">
                 <Badge tone={item.done ? "good" : "neutral"}>{item.done ? "Done" : "To do"}</Badge>
@@ -120,8 +125,8 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
           </ul>
           <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
             {hasCode
-              ? "The Network and Security agents read the source code; the Security agent also checks live sites you have authorized and proven control of. "
-              : "With only a URL, the audit can check the live site (once authorized and proven) but cannot map or scan code. "}
+              ? "The Network and Security agents read the source code. On live sites you have authorized and proven control of, the Security agent runs passive checks and the Functional agent runs your journeys in a browser. "
+              : "With only a URL, the audit can check the live site and run journeys (once authorized and proven) but cannot map or scan code. "}
             {planned?.length
               ? `Not yet available: ${planned.map((c) => c.name.toLowerCase()).join(", ")}.`
               : ""}
@@ -130,7 +135,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
         <Panel
           title="Audits"
-          description="An audit runs the Network agent, which maps endpoints, outbound calls, datastores and third parties from your source code, and the Security agent, which checks the code, its pinned dependencies and any authorized, verified live host. Every result links to the evidence for it."
+          description="An audit runs three agents. Network maps endpoints, outbound calls, datastores and third parties from your source code. Security checks the code, its pinned dependencies and any authorized, verified live host. Functional opens that host in a browser and runs your journeys. Every result links to the evidence for it."
           actions={
             can("edit") && (
               <StartAuditButton
@@ -206,8 +211,15 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
         </Panel>
 
         <Panel
-          title="Live security checks"
-          description="The Security agent checks a live site only when you have authorized testing of its host and proven you control it. The checks are passive and read-only: headers, TLS, cookies, CORS and two well-known exposed files. Without both steps, agents only read what you submit."
+          title="Journeys"
+          description="Step-by-step paths through your live site, such as signing in or checking out. The Functional agent runs approved journeys in a headless browser on the authorized, verified host, and records a trace and screenshot of every run. Drafts never run until someone approves them."
+        >
+          <Journeys app={app} canEdit={can("edit")} />
+        </Panel>
+
+        <Panel
+          title="Live checks"
+          description="Agents contact a live site only when you have authorized testing of its host and proven you control it. The Security agent's checks are passive and read-only: headers, TLS, cookies, CORS and two well-known exposed files. The Functional agent's browser can reach only that host. Without both steps, agents only read what you submit."
         >
           {consent.length > 0 && (
             <ul className="mb-5 divide-y divide-line border-b border-line">

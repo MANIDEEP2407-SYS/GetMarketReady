@@ -93,3 +93,37 @@ test("edit, then delete after confirming", async ({ page }) => {
   await expect(page).toHaveURL("/applications");
   await expect(page.getByText("No applications yet")).toBeVisible();
 });
+
+test("write a journey for a requirement", async ({ page }) => {
+  await signUp(page);
+  await createApplication(page);
+  await expect(page.getByText(/No journeys yet/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Add a journey" }).click();
+  await page.getByLabel("Name").fill("Check out a basket");
+  await page.getByLabel("Checks requirement").selectOption({ label: "Checkout" });
+  const steps = page.getByLabel("Steps");
+  await steps.fill('go to /checkout\nfly to the moon\nexpect text "Order confirmed"');
+  await page.getByRole("button", { name: "Add journey" }).click();
+  // The API names the line it could not read, on the field itself.
+  await expect(steps).toHaveAccessibleDescription(/Line 2: not understood/);
+
+  await steps.fill('go to /checkout\nclick "Place order"\nexpect text "Order confirmed"');
+  await page.getByRole("button", { name: "Add journey" }).click();
+  const journey = page.getByRole("listitem").filter({ hasText: "Check out a basket" });
+  await expect(journey).toContainText("Approved");
+  await expect(journey).toContainText("Types or submits");
+  await expect(journey).toContainText("Checks: Checkout");
+  await expect(page.getByRole("listitem").filter({ hasText: "Journeys written for the live site" })).toContainText(
+    "Done",
+  );
+
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+
+  await page.getByRole("button", { name: "Delete Check out a basket" }).click();
+  await page.getByRole("button", { name: "Delete journey" }).click();
+  await expect(page.getByText(/No journeys yet/)).toBeVisible();
+});

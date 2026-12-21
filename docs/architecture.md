@@ -62,9 +62,12 @@ vibe_audit/
   net/           guarded outbound HTTP client and read-only prober           M3
   analysis/      + security rules, dependency lockfiles and OSV, live probes M3
   audits/security.py  the Security agent                                     M3
+  analysis/      + journey language, Playwright runner                       M4
+  net/           + egress proxy for the browser                              M4
+  audits/functional.py, targets.py  Functional agent; shared live-host gate  M4
   --- planned ---
   orchestration/ Chief Intelligence Agent across several agents  M6 (M2 runs one agent from audits/)
-  agents/        functional M4, product M5 (Security lives in audits/ for now)
+  agents/        product M5 (Security and Functional live in audits/ for now)
   tools/         tool execution layer, sandbox client            needs a container runtime
   scm/           Git Intelligence Engine: GitHub App, webhooks   G1 not yet built; M6, M8
   scoring/ reports/                                              M6

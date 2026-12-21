@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class Orm(BaseModel):
@@ -75,6 +75,41 @@ class EvidenceOut(Orm):
     locations: list[dict[str, Any]]
     sha256: str
     captured_at: datetime
+    files: list[str] = []  # names only; storage keys stay on the server
+
+    @field_validator("files", mode="before")
+    @classmethod
+    def _names(cls, value: Any) -> list[str]:
+        return sorted(value) if isinstance(value, dict) else list(value or [])
+
+
+class TestResultOut(Orm):
+    __test__ = False
+
+    id: UUID
+    journey_id: UUID | None
+    requirement_id: UUID | None
+    kind: str
+    name: str
+    host: str
+    status: str
+    actual: str | None
+    reason: str | None
+    steps: list[dict[str, Any]]
+    page_errors: list[str]
+    blocked_hosts: list[str]
+    evidence_id: UUID | None
+    duration_ms: int | None
+    files: list[str] = []
+
+
+class RequirementResult(BaseModel):
+    id: UUID
+    kind: str
+    text: str
+    status: str
+    reason: str | None
+    test_ids: list[UUID]
 
 
 class ComponentOut(Orm):

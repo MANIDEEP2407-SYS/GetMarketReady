@@ -20,8 +20,10 @@ from sqlalchemy import String, delete, select, update
 from sqlalchemy.orm import Session
 
 from vibe_audit.analysis import network, sources
+from vibe_audit.analysis.browser import Runner
 from vibe_audit.analysis.profile import build_profile
 from vibe_audit.analysis.rules import RULES
+from vibe_audit.audits.functional import FunctionalAgent
 from vibe_audit.audits.models import (
     ACTIVE_STATES,
     AgentRun,
@@ -61,7 +63,7 @@ from vibe_audit.storage.objects import ObjectStore, get_object_store
 log = logging.getLogger(__name__)
 
 JOB_KIND = "audit.run"
-CONFIG_VERSION = "m3.0"
+CONFIG_VERSION = "m4.0"
 READER = "vibe-audit/source-reader"
 CACHE_PREFIX = "repository-cache"
 
@@ -138,12 +140,23 @@ class Pipeline:
         github: Callable[[], httpx.Client],
         osv: Callable[[], httpx.Client] | None = None,
         probers: Callable[[set[str]], Prober] | None = None,
+        browsers: Callable[[str], Runner] | None = None,
     ):
         self.db, self.audit_id = db, audit_id
         self.settings, self.store, self.gateway, self.github = settings, store, gateway, github
         self.osv = osv or _osv_client(settings)
         self.probers = probers or (lambda scope: make_prober(scope, settings))
+        self.browsers = browsers or (
+            lambda base: Runner(
+                base,
+                allow_loopback=settings.probe_allow_loopback,
+                channel=settings.browser_channel,
+                step_timeout_ms=settings.journey_step_timeout_ms,
+                journey_seconds=settings.journey_max_seconds,
+            )
+        )
         self.runs: list[AgentRun] = []
+        self.gates: dict = {}  # host -> targets.Gate, decided once per audit
         self.started = time.monotonic()
 
     # --- bookkeeping -------------------------------------------------------------------------
@@ -221,7 +234,11 @@ class Pipeline:
         self.db.execute(delete(AgentRun).where(AgentRun.audit_id == audit.id))
         self.db.commit()
         self.run = self.start_run(AgentId.NETWORK)
-        self.progress("Audit started. Two agents run in this version: Network and Security.")
+        # Files from an earlier attempt (journey traces, screenshots) go with its records.
+        self.store.prune(f"audits/{audit.id}", 0)
+        self.progress(
+            "Audit started. Three agents run in this version: Network, Security and Functional."
+        )
 
         self.checkpoint("profiling")
         code, notes, read_evidence = self._read_sources()
@@ -254,12 +271,19 @@ class Pipeline:
         self.checkpoint("security")
         SecurityAgent(self).execute(code, audit.snapshot)
 
+        self.checkpoint("functional")
+        FunctionalAgent(self).execute(audit.snapshot, audit.inputs or {})
+
         self.checkpoint("reporting")
         self.progress(
-            "Audit complete. The Network and Security agents ran; functional and product checks "
+            "Audit complete. The Network, Security and Functional agents ran; product checks "
             "were not performed.",
         )
         self.finish("complete")
+
+    def model_budget(self) -> Decimal:
+        """What is left of this audit's model budget is checked by the gateway; this is the cap."""
+        return Decimal(str(self.audit.budget.get("model_usd", 0)))
 
     def start_run(self, agent: AgentId) -> AgentRun:
         attempts = self.db.scalar(
@@ -290,7 +314,10 @@ class Pipeline:
         for entry in self.audit.snapshot:
             kind, label = entry["kind"], entry["label"]
             if kind == "url":
-                notes.append(f"{label}: live URLs are not probed in this version.")
+                notes.append(
+                    f"{label}: the Network agent reads source code only; the Security and "
+                    "Functional agents check live URLs that are authorized and verified."
+                )
                 continue
             if kind == "document":
                 notes.append(f"{label}: documents are not read by the Network agent.")
@@ -461,12 +488,14 @@ class Pipeline:
             CoverageItem(
                 check="Runtime traffic capture",
                 performed=False,
-                reason="Needs the sandbox runner, planned for Milestone 3.",
+                reason="The Network agent does not capture traffic yet. Functional journey "
+                "traces record the requests made during each journey.",
             ),
             CoverageItem(
                 check="TLS, header and CORS probes of the live site",
                 performed=False,
-                reason="Passive probes arrive with network egress controls in Milestone 3.",
+                reason="Done by the Security agent on authorized, verified hosts; see its "
+                "coverage.",
             ),
         ]
         if tests:
@@ -640,7 +669,7 @@ class Pipeline:
             },
             schema=INTERPRETATION_SCHEMA,
         )
-        budget = Decimal(str(self.audit.budget.get("model_usd", 0)))
+        budget = self.model_budget()
         try:
             result = self.gateway.complete(
                 self.db,

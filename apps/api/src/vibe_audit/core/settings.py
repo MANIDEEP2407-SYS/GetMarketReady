@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     probe_min_interval_seconds: float = 0.5
     # Lets passive checks reach 127.0.0.1 over http, for local fixtures. Refused in production.
     probe_allow_loopback: bool = False
+    # Functional agent: None uses Playwright's bundled Chromium, falling back to installed Chrome.
+    browser_channel: str | None = None
+    journey_step_timeout_ms: int = 10_000
+    journey_max_seconds: int = 90
+    max_journeys_per_audit: int = 20
 
     # Background work
     worker_poll_seconds: float = 1.0

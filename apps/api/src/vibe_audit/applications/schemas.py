@@ -91,6 +91,24 @@ class VerificationInput(BaseModel):
     target_host: Annotated[str, Field(min_length=1, max_length=255)]
 
 
+class JourneyOut(OrmModel):
+    id: UUID
+    requirement_id: UUID | None
+    name: str
+    script: str
+    writes: bool
+    status: Literal["approved", "draft"]
+    origin: Literal["user", "model"]
+    created_at: datetime
+    updated_at: datetime
+
+
+class JourneyInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    script: Annotated[str, Field(min_length=1, max_length=5000)]
+    requirement_id: UUID | None = None
+
+
 class ApplicationSummary(BaseModel):
     id: UUID
     name: str
@@ -113,3 +131,4 @@ class ApplicationOut(OrmModel):
     sources: list[SourceOut]
     authorizations: list[AuthorizationOut]
     verifications: list[VerificationOut]
+    journeys: list[JourneyOut]

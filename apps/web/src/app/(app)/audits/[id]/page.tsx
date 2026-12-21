@@ -6,9 +6,17 @@ import { Badge, PageHeader, Panel } from "@/components/ui";
 import { apiGet, getCapabilities, getMe } from "@/lib/api";
 import { formatDateTime, plural } from "@/lib/format";
 import { edgeKindLabel, severityTone, verificationLabel } from "@/lib/labels";
-import type { ArchitectureMap, AuditDetail, ComponentKind, Finding } from "@/lib/types";
+import type {
+  ArchitectureMap,
+  AuditDetail,
+  ComponentKind,
+  Finding,
+  RequirementResult,
+  TestResult,
+} from "@/lib/types";
 
 import { ArchitectureMapView } from "./architecture-map";
+import { FunctionalResults } from "./functional-results";
 import { AuditLive } from "./live";
 
 const load = (id: string) => apiGet<AuditDetail>(`/audits/${encodeURIComponent(id)}`);
@@ -38,18 +46,25 @@ const agentInfo = {
     summary:
       "Security rules over the source, committed secrets, known-vulnerable dependencies, and passive checks of authorized, verified hosts.",
   },
+  functional: {
+    name: "Functional",
+    short: "Functional",
+    summary: "Your approved journeys, run in a headless browser on authorized, verified hosts.",
+  },
 } as const;
 
 export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
   const { id } = await params;
   const [me, audit, capabilities] = await Promise.all([getMe(), load(id), getCapabilities()]);
   const complete = audit.state === "complete";
-  const [map, findings] = complete
+  const [map, findings, tests, requirements] = complete
     ? await Promise.all([
         apiGet<ArchitectureMap>(`/audits/${audit.id}/map`),
         apiGet<Finding[]>(`/audits/${audit.id}/findings`),
+        apiGet<TestResult[]>(`/audits/${audit.id}/tests`),
+        apiGet<RequirementResult[]>(`/audits/${audit.id}/requirements`),
       ])
-    : [null, null];
+    : [null, null, null, null];
   const run = audit.runs.find((r) => r.agent === "network");
   const ran = new Set(audit.runs.map((r) => `agent.${r.agent}`));
   const notRun = (capabilities ?? []).filter(
@@ -76,10 +91,10 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
 
         <Panel
           title="Agents"
-          description="This version runs two agents. A dimension that was not checked has no result, which is not the same as a clean result."
+          description="This version runs three agents. A dimension that was not checked has no result, which is not the same as a clean result."
         >
           <ul className="grid gap-3 sm:grid-cols-2">
-            {(["network", "security"] as const).map((agent) => {
+            {(["network", "security", "functional"] as const).map((agent) => {
               const agentRun = audit.runs.find((r) => r.agent === agent);
               return (
                 <li key={agent} className="rounded-md border border-line p-3">
@@ -242,11 +257,15 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                 </ul>
               ) : (
                 <p className="text-sm text-muted">
-                  The Network and Security agents recorded no findings. Functional and product dimensions were not
-                  checked, and the coverage list below shows what the two agents did not check.
+                  The Network, Security and Functional agents recorded no findings. The product dimension was not
+                  checked, and the coverage list below shows what the three agents did not check.
                 </p>
               )}
             </Panel>
+
+            {tests && requirements && (
+              <FunctionalResults auditId={audit.id} tests={tests} requirements={requirements} />
+            )}
 
             <Panel title="Coverage" description="What this audit examined, and what it did not.">
               {audit.runs.map((agentRun) => (

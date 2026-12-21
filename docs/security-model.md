@@ -29,6 +29,13 @@ Recording consent is not proof of control. Two gates apply, and in this version 
 
 Active (payload-based) tests are not part of this version at all; they need a sandboxed copy of the application.
 
+**Browser journeys (M4)** pass the same two gates, decided once per audit for every agent. In addition:
+
+- The browser reaches the network only through an egress proxy that forwards to the tested host alone and refuses private addresses (ADR 0006). Requests the page makes to other hosts are blocked and listed in the result.
+- Journeys that type, select, tick, press keys or click buttons are skipped when the application is marked production.
+- Journeys drafted by a language model are never run until a person approves them.
+- Each run uses a fresh browser context with service workers blocked and downloads refused.
+
 Never permitted, with or without authorization: denial of service, destructive payloads, data exfiltration, or testing hosts outside the recorded scope.
 
 ## Known limits
@@ -38,4 +45,6 @@ Never permitted, with or without authorization: denial of service, destructive p
 - There is no password reset or MFA yet (M9).
 - The development database created by `vibe_audit.dev` trusts local connections. It must never be used outside a developer machine.
 - The worker runs submitted-source analysis in-process, without a sandbox. It only reads files as text and never executes them; anything that runs submitted code waits for the sandbox runner, which needs a container runtime this installation does not have.
+- Journey scripts store their test data (such as a test account's password) in plain text, visible to everyone in the workspace. The UI says to use test data only; encrypted test credentials are planned with M9's secret storage.
+- The Functional agent's browser runs the tested site's JavaScript inside the worker process, contained by Chromium's sandbox and the egress proxy. A shared deployment should run it in a separate container.
 - The certificate check opens its own TLS connection (outside the guarded HTTP client) but applies the same address rules to every resolved address.

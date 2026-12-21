@@ -35,7 +35,7 @@ test("run an audit and trace a finding to its source line", async ({ page }) => 
   await expect(page).toHaveURL(/\/audits\//);
   // The worker picks the job up and the page follows it without a reload.
   await expect(page.getByRole("heading", { name: "Architecture map" })).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText("The Network and Security agents ran")).toHaveCount(2);
+  await expect(page.getByText("The Network, Security and Functional agents ran")).toHaveCount(2);
 
   // The map and the table say the same thing, and both lead to the line that shows it. The single
   // wrapping folder (shop/) is removed from paths.
@@ -54,7 +54,13 @@ test("run an audit and trace a finding to its source line", async ({ page }) => 
   await expect(page.getByRole("listitem").filter({ hasText: "Runtime traffic capture" })).toContainText(
     "Not checked",
   );
-  await expect(page.getByRole("listitem").filter({ hasText: "Functional agent" })).toContainText("Not run");
+  await expect(page.getByRole("listitem").filter({ hasText: "User and product agent" })).toContainText("Not run");
+  // Only source code was submitted: no browser opened, and the audit says so instead of passing anything.
+  await expect(page.getByRole("listitem").filter({ hasText: "nothing can be opened in a browser" })).toContainText(
+    "Not checked",
+  );
+  await expect(page.getByRole("heading", { name: "Requirements" })).toBeVisible();
+  await expect(page.getByText("No journeys ran.")).toBeVisible();
   // No lockfile in the upload, so the dependency check says it did not run rather than passing.
   await expect(
     page.getByRole("listitem").filter({ hasText: "Known vulnerabilities in exactly pinned dependencies" }),

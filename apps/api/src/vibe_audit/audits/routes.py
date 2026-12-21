@@ -1,8 +1,10 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,6 +23,7 @@ from vibe_audit.audits.models import (
     FindingEvidence,
     FindingRecord,
     ModelCall,
+    TestResultRecord,
 )
 from vibe_audit.audits.schemas import (
     AgentRunOut,
@@ -34,10 +37,13 @@ from vibe_audit.audits.schemas import (
     MapOut,
     ProgressOut,
     RecentAudit,
+    RequirementResult,
+    TestResultOut,
 )
 from vibe_audit.core.errors import AppError, not_found
 from vibe_audit.identity.access import Caller, CanEdit, CanView, Config, Db
 from vibe_audit.jobs.queue import enqueue
+from vibe_audit.storage.objects import ObjectStore, get_object_store
 
 router = APIRouter(tags=["audits"])
 
@@ -103,10 +109,29 @@ def start_audit(application_id: UUID, caller: CanEdit, db: Db, settings: Config)
         }
         for s in application.sources
     ]
+    inputs = {
+        "environment": application.environment,
+        "requirements": [
+            {"id": str(r.id), "kind": r.kind, "text": r.text} for r in application.requirements
+        ],
+        # Drafts are not pinned: only journeys a person wrote or approved ever run.
+        "journeys": [
+            {
+                "id": str(j.id),
+                "name": j.name,
+                "requirement_id": str(j.requirement_id) if j.requirement_id else None,
+                "steps": j.steps,
+                "writes": j.writes,
+            }
+            for j in application.journeys
+            if j.status == "approved"
+        ],
+    }
     audit = Audit(
         workspace_id=caller.workspace_id,
         application_id=application.id,
         snapshot=snapshot,
+        inputs=inputs,
         budget={
             "max_seconds": settings.audit_max_seconds,
             "model_usd": settings.audit_model_budget_usd
@@ -294,3 +319,92 @@ def get_evidence(audit_id: UUID, evidence_id: UUID, caller: CanView, db: Db) -> 
     if not evidence:
         raise not_found("Evidence")
     return EvidenceOut.model_validate(evidence)
+
+
+# --- functional results ----------------------------------------------------------------------
+
+Store = Annotated[ObjectStore, Depends(get_object_store)]
+FILE_TYPES = {"trace": ("application/zip", "attachment"), "screenshot": ("image/png", "inline")}
+EXECUTED = ("passed", "failed", "partially_passed")
+
+
+def _tests(db: Session, audit: Audit) -> list[TestResultOut]:
+    rows = db.execute(
+        select(TestResultRecord, EvidenceRecord.files)
+        .outerjoin(EvidenceRecord, EvidenceRecord.id == TestResultRecord.evidence_id)
+        .where(TestResultRecord.audit_id == audit.id)
+    ).all()
+    order = {"failed": 0, "blocked": 1, "partially_passed": 2, "not_tested": 3, "passed": 4}
+    results = [
+        TestResultOut.model_validate(r).model_copy(update={"files": sorted(files or {})})
+        for r, files in rows
+    ]
+    return sorted(results, key=lambda r: (r.kind != "page_load", order.get(r.status, 5), r.name))
+
+
+@router.get("/audits/{audit_id}/tests")
+def get_tests(audit_id: UUID, caller: CanView, db: Db) -> list[TestResultOut]:
+    return _tests(db, _audit(db, caller, audit_id))
+
+
+@router.get("/audits/{audit_id}/requirements")
+def get_requirements(audit_id: UUID, caller: CanView, db: Db) -> list[RequirementResult]:
+    """Each stated requirement and what the journeys linked to it showed. Nothing else counts."""
+    audit = _audit(db, caller, audit_id)
+    tests = [t for t in _tests(db, audit) if t.kind == "journey"]
+    results = []
+    for requirement in (audit.inputs or {}).get("requirements", []):
+        mine = [t for t in tests if str(t.requirement_id) == requirement["id"]]
+        ran = [t.status for t in mine if t.status in EXECUTED]
+        if ran:
+            status = (
+                "passed"
+                if all(s == "passed" for s in ran)
+                else "failed"
+                if all(s == "failed" for s in ran)
+                else "partially_passed"
+            )
+            reason = None
+        elif mine:
+            status, reason = mine[0].status, mine[0].reason
+        else:
+            status, reason = "not_tested", "No approved journey checks this requirement."
+        results.append(
+            RequirementResult(
+                id=requirement["id"],
+                kind=requirement["kind"],
+                text=requirement["text"],
+                status=status,
+                reason=reason,
+                test_ids=[t.id for t in mine],
+            )
+        )
+    return results
+
+
+@router.get("/audits/{audit_id}/evidence/{evidence_id}/files/{name}")
+def get_evidence_file(
+    audit_id: UUID, evidence_id: UUID, name: str, caller: CanView, db: Db, store: Store
+) -> Response:
+    audit = _audit(db, caller, audit_id)
+    evidence = db.scalar(
+        select(EvidenceRecord).where(
+            EvidenceRecord.id == evidence_id, EvidenceRecord.audit_id == audit.id
+        )
+    )
+    stored = (evidence.files or {}).get(name) if evidence else None
+    if name not in FILE_TYPES or not stored:
+        raise not_found("File")
+    media_type, disposition = FILE_TYPES[name]
+    extension = "zip" if name == "trace" else "png"
+    with store.open(stored["key"]) as handle:
+        data = handle.read()
+    return Response(
+        data,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{name}-{evidence_id}.{extension}"',
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

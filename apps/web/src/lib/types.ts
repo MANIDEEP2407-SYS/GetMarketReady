@@ -66,6 +66,18 @@ export type Verification = {
   last_error: string | null;
 };
 
+export type Journey = {
+  id: string;
+  requirement_id: string | null;
+  name: string;
+  script: string;
+  writes: boolean;
+  status: "approved" | "draft";
+  origin: "user" | "model";
+  created_at: string;
+  updated_at: string;
+};
+
 export type Application = {
   id: string;
   name: string;
@@ -79,6 +91,7 @@ export type Application = {
   sources: Source[];
   authorizations: Authorization[];
   verifications: Verification[];
+  journeys: Journey[];
 };
 
 export type ActivityEvent = {
@@ -168,6 +181,44 @@ export type Evidence = {
   locations: Location[];
   sha256: string;
   captured_at: string;
+  files: string[];
+};
+
+export type TestStatus = "passed" | "failed" | "partially_passed" | "not_implemented" | "blocked" | "not_tested";
+
+export type TestStep = {
+  line: number;
+  text: string;
+  status: "passed" | "failed" | "skipped";
+  ms: number;
+  error: string;
+};
+
+export type TestResult = {
+  id: string;
+  journey_id: string | null;
+  requirement_id: string | null;
+  kind: "journey" | "page_load";
+  name: string;
+  host: string;
+  status: TestStatus;
+  actual: string | null;
+  reason: string | null;
+  steps: TestStep[];
+  page_errors: string[];
+  blocked_hosts: string[];
+  evidence_id: string | null;
+  duration_ms: number | null;
+  files: string[];
+};
+
+export type RequirementResult = {
+  id: string;
+  kind: RequirementKind;
+  text: string;
+  status: TestStatus;
+  reason: string | null;
+  test_ids: string[];
 };
 
 export type ComponentKind = "page" | "service" | "endpoint" | "datastore" | "external";

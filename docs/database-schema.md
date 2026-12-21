@@ -56,6 +56,15 @@ erDiagram
 | `findings`, `finding_evidence` | Findings and the evidence behind them | Fingerprint unique per audit; severity, verification and confidence checked by the database as well as by the contract; `subject` (M3) names the file, package or URL when the finding is not about a map component |
 | `model_calls` | Every language model call | Tokens, cost, status; survives the deletion of a retried run so spend keeps counting |
 
+## Implemented in Milestone 4
+
+| Table or column | Purpose | Notable constraints |
+|---|---|---|
+| `journeys` | Scripts that check a requirement in a browser | Composite FK (application, workspace); parsed `steps` and the `writes` flag are computed by the server; `status` approved or draft, `origin` user or model; `requirement_id` set null if the requirement is removed |
+| `test_results` | One journey or page-load run in an audit | Composite FK to its audit; `status` uses the contract's values; passed, failed and partially passed require `evidence_id` (check constraint), and that evidence must belong to the same audit (composite FK); steps, page errors and blocked hosts kept as JSON |
+| `audits.inputs` | Requirements and approved journeys pinned when the audit starts | Later edits do not change what an audit tested |
+| `evidence.files` | Trace and screenshot stored with a piece of evidence | Name to storage key, size and SHA-256; keys never leave the server |
+
 ## Planned
 
 Created in the milestone that first writes to them, so there are no empty tables implying features that do not exist.
@@ -64,7 +73,6 @@ Created in the milestone that first writes to them, so there are no empty tables
 |---|---|---|
 | `agent_tasks` | agent_run_id, kind, input, state, depends_on | M3 (when agents run in parallel) |
 | `repositories`, `commits`, `pull_requests`, `feature_files` | provider, installation_id, sha, author, changed files | G1 / M6 |
-| `test_cases`, `test_executions` | requirement_id, expected, status, evidence_id | M4 |
 | `feature_assessments` | requirement_id, classification, rationale, certainty | M5 |
 | `scores` | audit_id, dimension, value (nullable), coverage, rules_version, breakdown | M6 |
 | `recommendations` | finding_id, impact, likelihood, confidence, effort, priority, decision | M6 |

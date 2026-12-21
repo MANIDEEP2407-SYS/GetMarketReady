@@ -80,6 +80,9 @@ class Application(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    journeys: Mapped[list["Journey"]] = relationship(
+        order_by="Journey.created_at", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class Requirement(Base):
@@ -174,3 +177,37 @@ class HostVerification(Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class Journey(Base):
+    """A script that checks one user flow in a browser (see analysis/journeys.py).
+
+    Journeys a person writes are approved when saved. Journeys a language model drafts start as
+    drafts and never run until a person approves them.
+    """
+
+    __tablename__ = "journeys"
+    __table_args__ = (
+        _tenant_fk("journeys"),
+        CheckConstraint("status in ('approved','draft')", name="status_valid"),
+        CheckConstraint("origin in ('user','model')", name="origin_valid"),
+        Index("ix_journeys_application_id", "application_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID]
+    application_id: Mapped[UUID]
+    requirement_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("requirements.id", ondelete="SET NULL")
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    script: Mapped[str] = mapped_column(Text)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    writes: Mapped[bool]
+    status: Mapped[str] = mapped_column(String(16))
+    origin: Mapped[str] = mapped_column(String(8))
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

@@ -1,4 +1,4 @@
-import type { ActivityEvent, Environment, RequirementKind, SourceKind } from "./types";
+import type { ActivityEvent, Environment, RequirementKind, SourceKind, TestStatus } from "./types";
 
 export const environmentLabel: Record<Environment, string> = {
   local: "Local",
@@ -94,3 +94,21 @@ export const verificationLabel = {
   disputed: "Disputed",
   refuted: "Ruled out",
 } as const;
+
+export const testStatusLabel: Record<TestStatus, string> = {
+  passed: "Passed",
+  failed: "Failed",
+  partially_passed: "Partly passed",
+  not_implemented: "Not implemented",
+  blocked: "Could not run",
+  not_tested: "Not tested",
+};
+
+export const testStatusTone = {
+  passed: "good",
+  failed: "bad",
+  partially_passed: "warn",
+  not_implemented: "bad",
+  blocked: "warn",
+  not_tested: "neutral",
+} as const satisfies Record<TestStatus, string>;

@@ -56,6 +56,8 @@ class Audit(Base):
     state: Mapped[str] = mapped_column(String(16), default="queued")
     stage: Mapped[str | None] = mapped_column(String(24))
     snapshot: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # Requirements, approved journeys and the environment, pinned when the audit starts.
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     budget: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     config_version: Mapped[str] = mapped_column(String(16))
@@ -141,6 +143,8 @@ class EvidenceRecord(Base):
     locations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     sha256: Mapped[str] = mapped_column(String(64))
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Stored files behind this evidence (a trace, a screenshot): name -> {key, bytes, sha256}.
+    files: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
 
 
 def _evidence_fk(table: str) -> ForeignKeyConstraint:
@@ -294,3 +298,47 @@ class ModelCall(Base):
     status: Mapped[str] = mapped_column(String(16))
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TestResultRecord(Base):
+    """One journey's outcome in one audit. Passed and failed need evidence of execution."""
+
+    __test__ = False
+    __tablename__ = "test_results"
+    __table_args__ = (
+        _audit_fk("test_results"),
+        ForeignKeyConstraint(
+            ["evidence_id", "audit_id"],
+            ["evidence.id", "evidence.audit_id"],
+            ondelete="CASCADE",
+            name="fk_test_results_evidence",
+        ),
+        CheckConstraint(
+            "status in ('passed','failed','partially_passed','not_implemented','blocked',"
+            "'not_tested')",
+            name="status_valid",
+        ),
+        CheckConstraint(
+            "status not in ('passed','failed','partially_passed') or evidence_id is not null",
+            name="result_has_evidence",
+        ),
+        Index("ix_test_results_audit_id", "audit_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID]
+    audit_id: Mapped[UUID]
+    agent_run_id: Mapped[UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    journey_id: Mapped[UUID | None]  # no FK: the journey may be edited or deleted later
+    requirement_id: Mapped[UUID | None]
+    kind: Mapped[str] = mapped_column(String(16))  # journey or page_load
+    name: Mapped[str] = mapped_column(String(200))
+    host: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(24))
+    actual: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    page_errors: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    blocked_hosts: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    evidence_id: Mapped[UUID | None]
+    duration_ms: Mapped[int | None]

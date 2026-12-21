@@ -12,7 +12,7 @@ from vibe_audit.identity.access import Permission
 from vibe_audit.identity.models import Membership, User
 
 
-def requests_for(app_id, source_id, auth_id, version, verification_id):
+def requests_for(app_id, source_id, auth_id, version, verification_id, journey_id):
     """Every route that takes an application ID, with a body that is otherwise valid."""
     base = f"/applications/{app_id}"
     edit, consent = Permission.EDIT, Permission.AUTHORIZE_TESTING
@@ -30,6 +30,7 @@ def requests_for(app_id, source_id, auth_id, version, verification_id):
             "accepted": True,
         }
     }
+    journey = {"json": {"name": "Taken over", "script": 'go to /\nexpect text "x"'}}
     return {
         "get": ("GET", base, {}, Permission.VIEW),
         "update": ("PUT", base, details, edit),
@@ -47,6 +48,10 @@ def requests_for(app_id, source_id, auth_id, version, verification_id):
             consent,
         ),
         "check host": ("POST", f"{base}/verifications/{verification_id}/check", {}, consent),
+        "add journey": ("POST", f"{base}/journeys", journey, edit),
+        "edit journey": ("PUT", f"{base}/journeys/{journey_id}", journey, edit),
+        "approve journey": ("POST", f"{base}/journeys/{journey_id}/approve", {}, edit),
+        "delete journey": ("DELETE", f"{base}/journeys/{journey_id}", {}, edit),
         "delete source": ("DELETE", f"{base}/sources/{source_id}", {}, edit),
         "delete": ("DELETE", base, {}, Permission.DELETE),
     }
@@ -65,7 +70,12 @@ def target(user):
     verification = user.post(
         f"/applications/{app_id}/verifications", json={"target_host": "shop.example.com"}
     ).json()
-    return app_id, requests_for(app_id, source["id"], consent["id"], version, verification["id"])
+    journey = user.post(
+        f"/applications/{app_id}/journeys", json={"name": "Home", "script": "go to /"}
+    ).json()
+    return app_id, requests_for(
+        app_id, source["id"], consent["id"], version, verification["id"], journey["id"]
+    )
 
 
 def send(api, request):
@@ -81,6 +91,7 @@ def test_every_application_route_is_covered(app):
         "{authorization_id}",
         "v",
         "{verification_id}",
+        "{journey_id}",
     )
     listed = {(method, path) for method, path, _, _ in requests_for(*placeholders).values()}
     actual = {
@@ -92,7 +103,7 @@ def test_every_application_route_is_covered(app):
     assert actual == listed
 
 
-def audit_requests(audit_id, evidence_id):
+def audit_requests(audit_id, evidence_id, name="trace"):
     """Every route that takes an audit ID."""
     base = f"/audits/{audit_id}"
     return {
@@ -100,23 +111,43 @@ def audit_requests(audit_id, evidence_id):
         "map": ("GET", f"{base}/map", {}, Permission.VIEW),
         "findings": ("GET", f"{base}/findings", {}, Permission.VIEW),
         "evidence": ("GET", f"{base}/evidence/{evidence_id}", {}, Permission.VIEW),
+        "evidence file": (
+            "GET",
+            f"{base}/evidence/{evidence_id}/files/{name}",
+            {},
+            Permission.VIEW,
+        ),
+        "tests": ("GET", f"{base}/tests", {}, Permission.VIEW),
+        "requirements": ("GET", f"{base}/requirements", {}, Permission.VIEW),
         "cancel": ("POST", f"{base}/cancel", {}, Permission.EDIT),
     }
 
 
 @pytest.fixture
-def audit_target(user, run_audit):
-    """A finished audit with evidence, and the requests that read or change it."""
+def audit_target(user, run_audit, db):
+    """A finished audit with evidence (one with a stored file), and the requests on it."""
+    import io
+
+    from vibe_audit.audits.models import EvidenceRecord
+    from vibe_audit.storage.objects import get_object_store
+
     app_id = user.create_app()["id"]
     user.upload(app_id, make_zip({"server.js": b'app.get("/health", ok);\n'}))
     audit_id = user.post(f"/applications/{app_id}/audits").json()["id"]
     run_audit(audit_id)
     evidence_id = user.get(f"/audits/{audit_id}/map").json()["components"][0]["evidence_id"]
+    stored = get_object_store().put(
+        f"audits/{audit_id}/evidence/{evidence_id}/trace", io.BytesIO(b"PK trace")
+    )
+    record = db.get(EvidenceRecord, uuid.UUID(evidence_id))
+    record.files = {"trace": {"key": stored.key, "bytes": stored.size, "sha256": stored.sha256}}
+    db.commit()
     return audit_id, audit_requests(audit_id, evidence_id)
 
 
 def test_every_audit_route_is_covered(app):
-    listed = {(m, p) for m, p, _, _ in audit_requests("{audit_id}", "{evidence_id}").values()}
+    requests = audit_requests("{audit_id}", "{evidence_id}", "{name}")
+    listed = {(m, p) for m, p, _, _ in requests.values()}
     actual = {
         (method.upper(), path.removeprefix("/api/v1"))
         for path, operations in app.openapi()["paths"].items()

@@ -3,7 +3,6 @@ nothing outside the authorized, verified host is ever contacted."""
 
 import socket
 import uuid
-from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -17,11 +16,14 @@ from security_fixtures import (
     FAKE_STRIPE,
     VULNERABLE,
     app_zip,
+    live_app,
+    loopback_settings,
+    probers_for,
     site,
 )
-from vibe_audit.applications.models import HostVerification, Source, TestAuthorization
+from vibe_audit.applications.models import HostVerification, Source
 from vibe_audit.core.settings import get_settings
-from vibe_audit.net.guarded import BlockedAddress, OutOfScope, Prober, guarded_client, make_prober
+from vibe_audit.net.guarded import BlockedAddress, OutOfScope, Prober, guarded_client
 
 
 def start(api, app_id):
@@ -175,60 +177,6 @@ def test_prober_is_read_only_and_bounded():
 
 
 # --- proof of control and live checks ------------------------------------------------------
-
-
-def loopback_settings(**extra):
-    return get_settings().model_copy(
-        update={"probe_allow_loopback": True, "probe_min_interval_seconds": 0, **extra}
-    )
-
-
-def live_app(user, db, url, *, authorize=True, verify=True, token="t0ken"):
-    """An application whose URL source points at a local server. The API refuses loopback URLs,
-    so the rows are written directly, as an authorized and verified host would have them."""
-    app_id = user.create_app()["id"]
-    workspace_id = uuid.UUID(user.get("/auth/me").json()["workspace_id"])
-    application_id = uuid.UUID(app_id)
-    db.add(
-        Source(
-            workspace_id=workspace_id,
-            application_id=application_id,
-            kind="url",
-            label=url,
-            locator=url,
-            facts={"host": "127.0.0.1"},
-        )
-    )
-    now = datetime.now(UTC)
-    if authorize:
-        db.add(
-            TestAuthorization(
-                workspace_id=workspace_id,
-                application_id=application_id,
-                target_host="127.0.0.1",
-                statement_version="test",
-                statement="test",
-                granted_by_email=user.email,
-                granted_at=now,
-                expires_at=now + timedelta(days=1),
-            )
-        )
-    if verify:
-        db.add(
-            HostVerification(
-                workspace_id=workspace_id,
-                application_id=application_id,
-                host="127.0.0.1",
-                token=token,
-                verified_at=now,
-            )
-        )
-    db.commit()
-    return app_id
-
-
-def probers_for(settings):
-    return lambda scope: make_prober(scope, settings)
 
 
 def test_insecure_live_site_findings_are_observed_at_runtime(user, db, run_audit):

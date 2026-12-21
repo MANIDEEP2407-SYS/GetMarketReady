@@ -2,7 +2,7 @@
 
 A platform that will audit, improve and build web applications using specialised agents whose findings must be backed by evidence.
 
-**Status: Milestone 3 of 9.** You can create an account, submit applications, authorize testing and prove you control a host, and run an audit. An audit runs **two agents**. **Network** reads the submitted source code and draws a map of pages, endpoints, datastores and third parties, with every item linked to the lines that show it. **Security** checks the code with its own rules, looks up pinned dependencies in the OSV vulnerability database, and makes passive, read-only checks (headers, TLS, cookies, CORS, exposed files) of live hosts that you have both authorized and proven control of. Nothing submitted is executed: there is no sandbox yet, so active security tests are not run. The functional and product agents do not run yet, and nothing is scored. `GET /api/v1/capabilities` and the Roadmap page list what is available and what is planned.
+**Status: Milestone 4 of 9.** You can create an account, submit applications, authorize testing and prove you control a host, write journeys, and run an audit. An audit runs **three agents**. **Network** reads the submitted source code and draws a map of pages, endpoints, datastores and third parties, with every item linked to the lines that show it. **Security** checks the code with its own rules, looks up pinned dependencies in the OSV vulnerability database, and makes passive, read-only checks (headers, TLS, cookies, CORS, exposed files) of live hosts that you have both authorized and proven control of. **Functional** opens those same hosts in a headless browser that can reach nothing else, runs the journeys you write (or approve from drafts) and reports each requirement as passed, failed or not tested, with a Playwright trace and screenshot for every run. Journeys that type or submit never run against production. Nothing submitted is executed: there is no sandbox yet, so active security tests are not run. The product agent does not run yet, and nothing is scored. `GET /api/v1/capabilities` and the Roadmap page list what is available and what is planned.
 
 ## Run it
 
@@ -17,6 +17,8 @@ python -m venv .venv
 ```
 
 This starts PostgreSQL, the API and the audit worker. Both restart when you save a file under `src`. To run more workers, start `python -m vibe_audit.jobs.worker` in more terminals.
+
+**Browser for the Functional agent.** Journeys run in Chromium through Playwright. Run `.venv\Scripts\python -m playwright install chromium` once; without it, the worker uses an installed Google Chrome. `VIBE_BROWSER_CHANNEL` picks another channel, and `VIBE_JOURNEY_STEP_TIMEOUT_MS`, `VIBE_JOURNEY_MAX_SECONDS` and `VIBE_MAX_JOURNEYS_PER_AUDIT` set the limits (10 s, 90 s and 20).
 
 **Language model (optional).** Audits work without one. To add a plain-language summary of the map, sign in to the Claude Console and set the provider before starting the API:
 
@@ -57,5 +59,5 @@ GitHub Actions runs all four on every pull request and on pushes to `main` ([.gi
 - [Agent contracts](docs/agent-contracts.md)
 - [Orchestration, scoring and prioritisation](docs/orchestration.md)
 - [Security model](docs/security-model.md)
-- [Milestone plan](docs/milestones.md) and the reports for [Milestone 1](docs/milestones/m1-report.md), [Milestone 2](docs/milestones/m2-report.md) and [Milestone 3](docs/milestones/m3-report.md)
+- [Milestone plan](docs/milestones.md) and the reports for [Milestone 1](docs/milestones/m1-report.md), [Milestone 2](docs/milestones/m2-report.md), [Milestone 3](docs/milestones/m3-report.md) and [Milestone 4](docs/milestones/m4-report.md)
 - [Decision records](docs/adr)

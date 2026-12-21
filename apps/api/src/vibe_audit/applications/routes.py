@@ -10,11 +10,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from vibe_audit.activity.service import record
-from vibe_audit.analysis import probes
+from vibe_audit.analysis import journeys, probes
 from vibe_audit.applications import intake
 from vibe_audit.applications.models import (
     Application,
     HostVerification,
+    Journey,
     Requirement,
     RequirementKind,
     Source,
@@ -28,6 +29,8 @@ from vibe_audit.applications.schemas import (
     AuthorizationInput,
     AuthorizationOut,
     GithubSource,
+    JourneyInput,
+    JourneyOut,
     SourceOut,
     UrlSource,
     VerificationInput,
@@ -431,3 +434,83 @@ def check_verification(
         _log(db, caller, "host.verified", application.id, host=verification.host)
     db.commit()
     return VerificationOut.model_validate(verification)
+
+
+# --- journeys --------------------------------------------------------------------------------
+
+MAX_JOURNEYS = 30
+
+
+def _journey(application: Application, journey_id: UUID) -> Journey:
+    journey = next((j for j in application.journeys if j.id == journey_id), None)
+    if not journey:
+        raise not_found("Journey")
+    return journey
+
+
+def _apply_journey(application: Application, journey: Journey, body: JourneyInput) -> None:
+    parsed = journeys.parse(body.script)
+    if parsed.errors:
+        raise AppError(422, "invalid_script", " ".join(parsed.errors[:5]), "script")
+    if body.requirement_id and body.requirement_id not in {r.id for r in application.requirements}:
+        raise AppError(422, "unknown_requirement", "Pick one of this application's requirements.")
+    journey.name, journey.script, journey.requirement_id = (
+        body.name,
+        body.script,
+        body.requirement_id,
+    )
+    journey.steps = [s.as_dict() for s in parsed.steps]
+    journey.writes = parsed.writes
+
+
+@router.post("/{application_id}/journeys", status_code=201)
+def create_journey(application_id: UUID, body: JourneyInput, caller: CanEdit, db: Db) -> JourneyOut:
+    application = _load(db, caller, application_id, lock=True)
+    if len(application.journeys) >= MAX_JOURNEYS:
+        raise AppError(
+            409, "too_many_journeys", f"An application can have {MAX_JOURNEYS} journeys."
+        )
+    journey = Journey(
+        workspace_id=caller.workspace_id,
+        application_id=application.id,
+        status="approved",  # written by a person
+        origin="user",
+        created_by=caller.user.id,
+    )
+    _apply_journey(application, journey, body)
+    db.add(journey)
+    _log(db, caller, "journey.created", application.id, name=journey.name)
+    db.commit()
+    return JourneyOut.model_validate(journey)
+
+
+@router.put("/{application_id}/journeys/{journey_id}")
+def update_journey(
+    application_id: UUID, journey_id: UUID, body: JourneyInput, caller: CanEdit, db: Db
+) -> JourneyOut:
+    application = _load(db, caller, application_id, lock=True)
+    journey = _journey(application, journey_id)
+    _apply_journey(application, journey, body)
+    _log(db, caller, "journey.updated", application.id, name=journey.name)
+    db.commit()
+    return JourneyOut.model_validate(journey)
+
+
+@router.post("/{application_id}/journeys/{journey_id}/approve")
+def approve_journey(application_id: UUID, journey_id: UUID, caller: CanEdit, db: Db) -> JourneyOut:
+    application = _load(db, caller, application_id, lock=True)
+    journey = _journey(application, journey_id)
+    if journey.status != "approved":
+        journey.status = "approved"
+        _log(db, caller, "journey.approved", application.id, name=journey.name)
+        db.commit()
+    return JourneyOut.model_validate(journey)
+
+
+@router.delete("/{application_id}/journeys/{journey_id}", status_code=204)
+def delete_journey(application_id: UUID, journey_id: UUID, caller: CanEdit, db: Db) -> None:
+    application = _load(db, caller, application_id, lock=True)
+    journey = _journey(application, journey_id)
+    _log(db, caller, "journey.deleted", application.id, name=journey.name)
+    db.delete(journey)
+    db.commit()

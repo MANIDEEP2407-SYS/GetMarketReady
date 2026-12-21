@@ -24,8 +24,8 @@ const agents = [
     tick: "bg-functional",
     name: "Functional",
     question: "Does it do what you asked for?",
-    checks: "Each feature you describe, tested against real behaviour",
-    proof: "Test runs, traces and screenshots",
+    checks: "Journeys you write for each feature, run in a real browser against your live site",
+    proof: "A Playwright trace and screenshot for every run",
   },
   {
     id: "agent.product",
@@ -83,9 +83,9 @@ export default async function Landing() {
           </ButtonLink>
         </div>
         <p className="mt-5 max-w-xl text-sm text-muted">
-          In development: today the Network agent maps an application from its source code, and the Security
-          agent checks the code, its dependencies and, with your permission, the live site. The functional and
-          product agents do not run yet, and nothing is scored.
+          In development: today the Network agent maps an application from its source code, the Security agent
+          checks the code, its dependencies and, with your permission, the live site, and the Functional agent
+          runs the journeys you write in a browser. The product agent does not run yet, and nothing is scored.
         </p>
       </section>
 

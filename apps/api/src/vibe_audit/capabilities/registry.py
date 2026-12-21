@@ -76,6 +76,16 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         "A token served from your site, checked again before every live check",
         3,
     ),
+    (
+        "agent.functional",
+        "audit",
+        "Functional agent",
+        "Runs journeys you write or approve in a headless browser against hosts you authorize "
+        "and prove you control, with a trace and screenshot for every result; journeys that "
+        "type or submit never run against production, and requirements without a journey are "
+        "reported as not tested",
+        4,
+    ),
 ]
 
 PLANNED: list[tuple[str, Area, str, str, int]] = [
@@ -100,13 +110,6 @@ PLANNED: list[tuple[str, Area, str, str, int]] = [
         "Runtime network checks",
         "Captured traffic and passive TLS, header and CORS probes of the live site",
         3,
-    ),
-    (
-        "agent.functional",
-        "audit",
-        "Functional agent",
-        "Tests stated requirements against real behaviour",
-        4,
     ),
     (
         "agent.product",

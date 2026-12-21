@@ -45,6 +45,8 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install -r requirements.lock
           .venv/bin/pip install --no-deps -e .
+      - name: Install Chromium for the Functional agent's journeys
+        run: .venv/bin/python -m playwright install --with-deps chromium
       - name: Lint
         run: |
           .venv/bin/ruff check src tests

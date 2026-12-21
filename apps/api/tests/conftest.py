@@ -171,6 +171,18 @@ def no_probes(scope):
     raise AssertionError(f"this test must not probe {scope}")
 
 
+def no_browser(base_url):
+    raise RuntimeError(f"no browser in this test ({base_url})")
+
+
+def real_browser(**overrides):
+    """A real Chromium (or installed Chrome), allowed to reach loopback test servers."""
+    from vibe_audit.analysis.browser import Runner
+
+    options = {"allow_loopback": True, "step_timeout_ms": 4000, "journey_seconds": 30, **overrides}
+    return lambda base_url: Runner(base_url, **options)
+
+
 def fake_osv(advisories: dict, seen: list | None = None):
     """OSV stand-in. advisories maps 'name@version' to a list of advisory dicts."""
     import httpx
@@ -211,6 +223,7 @@ def run_audit(database):
         github=no_network,
         osv=None,
         probers=no_probes,
+        browsers=no_browser,
         **settings_overrides,
     ):
         settings = get_settings().model_copy(update=settings_overrides)
@@ -224,6 +237,7 @@ def run_audit(database):
                 github=github,
                 osv=osv or fake_osv({}),
                 probers=probers,
+                browsers=browsers,
             ).run()
 
     return run

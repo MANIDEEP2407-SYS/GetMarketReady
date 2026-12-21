@@ -138,7 +138,7 @@ def test_url_only_application_completes_without_claiming_coverage(user, run_audi
             "reason": "No readable source code was submitted.",
         }
     ]
-    assert any("not probed" in (c["reason"] or "") for c in coverage)
+    assert any("reads source code only" in (c["reason"] or "") for c in coverage)
 
 
 def test_an_archive_removed_before_the_run_is_reported(user, shop, run_audit, stored_files):
@@ -253,7 +253,7 @@ def test_a_retried_attempt_starts_clean(user, shop, run_audit, db):
     run_audit(audit_id)
     audit = user.get(f"/audits/{audit_id}").json()
     assert audit["state"] == "complete"
-    assert sorted(r["agent"] for r in audit["runs"]) == ["network", "security"]
+    assert sorted(r["agent"] for r in audit["runs"]) == ["functional", "network", "security"]
     assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)
 
 
