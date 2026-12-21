@@ -244,6 +244,9 @@ class FindingRecord(Base):
     verification: Mapped[str] = mapped_column(String(16))
     confidence: Mapped[float] = mapped_column(Float)
     observation: Mapped[str] = mapped_column(String(8))
+    # What the finding is about, in words: a file, a package, a host. Map findings also link
+    # to a component.
+    subject: Mapped[str | None] = mapped_column(String(300))
     component_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("components.id", ondelete="SET NULL")
     )

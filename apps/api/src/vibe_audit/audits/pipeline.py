@@ -33,6 +33,7 @@ from vibe_audit.audits.models import (
     FindingEvidence,
     FindingRecord,
 )
+from vibe_audit.audits.security import SecurityAgent
 from vibe_audit.contracts import (
     AgentId,
     AgentResult,
@@ -54,12 +55,13 @@ from vibe_audit.llm.gateway import (
     Task,
     get_gateway,
 )
+from vibe_audit.net.guarded import Prober, make_prober
 from vibe_audit.storage.objects import ObjectStore, get_object_store
 
 log = logging.getLogger(__name__)
 
 JOB_KIND = "audit.run"
-CONFIG_VERSION = "m2.1"
+CONFIG_VERSION = "m3.0"
 READER = "vibe-audit/source-reader"
 CACHE_PREFIX = "repository-cache"
 
@@ -134,9 +136,14 @@ class Pipeline:
         store: ObjectStore,
         gateway: Gateway,
         github: Callable[[], httpx.Client],
+        osv: Callable[[], httpx.Client] | None = None,
+        probers: Callable[[set[str]], Prober] | None = None,
     ):
         self.db, self.audit_id = db, audit_id
         self.settings, self.store, self.gateway, self.github = settings, store, gateway, github
+        self.osv = osv or _osv_client(settings)
+        self.probers = probers or (lambda scope: make_prober(scope, settings))
+        self.runs: list[AgentRun] = []
         self.started = time.monotonic()
 
     # --- bookkeeping -------------------------------------------------------------------------
@@ -166,9 +173,10 @@ class Pipeline:
 
     def finish(self, state: str, error: str | None = None) -> None:
         self.audit.state, self.audit.error, self.audit.finished_at = state, error, _now()
-        if self.run and self.run.state == "running":
-            self.run.state = "complete" if state == "complete" else state
-            self.run.finished_at = _now()
+        for run in self.runs:
+            if run.state == "running":
+                run.state = "complete" if state == "complete" else state
+                run.finished_at = _now()
         self.db.commit()
 
     # --- the run -----------------------------------------------------------------------------
@@ -210,32 +218,17 @@ class Pipeline:
     def _execute(self) -> None:
         audit = self.audit
         # A retried attempt starts clean; model calls survive it and keep counting.
-        self.db.execute(
-            delete(AgentRun).where(AgentRun.audit_id == audit.id, AgentRun.agent == "network")
-        )
-        attempts = self.db.scalar(
-            select(Job.attempts).where(
-                Job.kind == JOB_KIND, Job.payload["audit_id"].astext == str(audit.id)
-            )
-        )
-        self.run = AgentRun(
-            workspace_id=audit.workspace_id,
-            audit_id=audit.id,
-            agent=AgentId.NETWORK,
-            state="running",
-            attempt=attempts or 1,
-            started_at=_now(),
-        )
-        self.db.add(self.run)
+        self.db.execute(delete(AgentRun).where(AgentRun.audit_id == audit.id))
         self.db.commit()
-        self.progress("Audit started. One agent runs in this version: Network.")
+        self.run = self.start_run(AgentId.NETWORK)
+        self.progress("Audit started. Two agents run in this version: Network and Security.")
 
         self.checkpoint("profiling")
         code, notes, read_evidence = self._read_sources()
 
         self.checkpoint("investigating")
         smap = network.SourceMap()
-        for label, files, profile in code:
+        for label, files, profile, _stats in code:
             network.scan_files(smap, profile, label, files)
         network.link_client_calls(smap)
         self.progress(
@@ -254,19 +247,43 @@ class Pipeline:
 
         self.checkpoint("interpreting")
         self._interpret(coverage)
+        self.run.coverage = [c.model_dump() for c in coverage]
+        self.run.state, self.run.finished_at = "complete", _now()
+        self.db.commit()
+
+        self.checkpoint("security")
+        SecurityAgent(self).execute(code, audit.snapshot)
 
         self.checkpoint("reporting")
-        self.run.coverage = [c.model_dump() for c in coverage]
         self.progress(
-            "Audit complete. Only the Network agent ran; security, functional and product "
-            "checks were not performed.",
+            "Audit complete. The Network and Security agents ran; functional and product checks "
+            "were not performed.",
         )
         self.finish("complete")
+
+    def start_run(self, agent: AgentId) -> AgentRun:
+        attempts = self.db.scalar(
+            select(Job.attempts).where(
+                Job.kind == JOB_KIND, Job.payload["audit_id"].astext == str(self.audit.id)
+            )
+        )
+        run = AgentRun(
+            workspace_id=self.audit.workspace_id,
+            audit_id=self.audit.id,
+            agent=agent,
+            state="running",
+            attempt=attempts or 1,
+            started_at=_now(),
+        )
+        self.db.add(run)
+        self.db.commit()
+        self.runs.append(run)
+        return run
 
     # --- profiling ---------------------------------------------------------------------------
 
     def _read_sources(self):
-        code: list[tuple[str, list[sources.SourceFile], Any]] = []
+        code: list[tuple[str, list[sources.SourceFile], Any, sources.ReadStats]] = []
         notes: list[str] = []
         evidence: list[tuple[EvidenceRecord, Evidence]] = []
         profiles = []
@@ -306,7 +323,7 @@ class Pipeline:
                     )
                 )
             profile = build_profile(files)
-            code.append((label, files, profile))
+            code.append((label, files, profile, stats))
             pinned = f" at commit {entry['commit_sha'][:12]}" if entry.get("commit_sha") else ""
             summary = (
                 f"Read {stats.files_read} of {stats.files_total} files from {label}{pinned}. "
@@ -322,7 +339,7 @@ class Pipeline:
             if stats.stopped_at_limit:
                 summary += " Reading stopped at the size limit, so the map is incomplete."
                 notes.append(f"{label}: reading stopped at the size limit.")
-            evidence.append(self._evidence(READER, summary, [], artifact))
+            evidence.append(self.evidence(READER, summary, [], artifact))
             profiles.append(
                 {
                     "source": label,
@@ -338,7 +355,7 @@ class Pipeline:
         self.audit.profile = {"sources": profiles}
         self.db.commit()
         if len(code) > 1:  # keep service names unique across sources
-            for label, _, profile in code:
+            for label, _, profile, _ in code:
                 for service in profile.services:
                     service.name = f"{label} / {service.name}"
         return code, notes, evidence
@@ -382,17 +399,25 @@ class Pipeline:
 
     # --- recording ---------------------------------------------------------------------------
 
-    def _evidence(
-        self, tool: str, summary: str, locations: list[dict], artifact: str | None = None
+    def evidence(
+        self,
+        tool: str,
+        summary: str,
+        locations: list[dict],
+        artifact: str | None = None,
+        *,
+        run: AgentRun | None = None,
+        tool_version: str = network.TOOL_VERSION,
+        method: EvidenceMethod = EvidenceMethod.STATIC_ANALYSIS,
     ) -> tuple[EvidenceRecord, Evidence]:
         record = EvidenceRecord(
             id=uuid4(),
             workspace_id=self.audit.workspace_id,
             audit_id=self.audit.id,
-            agent_run_id=self.run.id,
-            method=EvidenceMethod.STATIC_ANALYSIS,
+            agent_run_id=(run or self.run).id,
+            method=method,
             tool=tool,
-            tool_version=network.TOOL_VERSION,
+            tool_version=tool_version,
             summary=summary,
             locations=locations,
             sha256=artifact or _digest(locations),
@@ -401,9 +426,9 @@ class Pipeline:
         first = locations[0] if locations else None
         contract = Evidence(
             id=record.id,
-            method=EvidenceMethod.STATIC_ANALYSIS,
+            method=method,
             tool=tool,
-            tool_version=network.TOOL_VERSION,
+            tool_version=tool_version,
             summary=summary,
             location=f"{first['path']}:{first['line']}" if first else None,
             artifact_sha256=record.sha256,
@@ -464,7 +489,7 @@ class Pipeline:
         for node in smap.nodes.values():
             locations = [loc.as_dict() for loc in node.locations]
             where = f"{locations[0]['path']}:{locations[0]['line']}"
-            record, contract = self._evidence(
+            record, contract = self.evidence(
                 network.TOOL, f"{node.name}: found at {where}", locations
             )
             evidence.append((record, contract))
@@ -486,7 +511,7 @@ class Pipeline:
         for edge in smap.edges.values():
             locations = [loc.as_dict() for loc in edge.locations]
             names = f"{smap.nodes[edge.source].name} to {smap.nodes[edge.target].name}"
-            record, contract = self._evidence(
+            record, contract = self.evidence(
                 network.TOOL,
                 f"{names}: at {locations[0]['path']}:{locations[0]['line']}",
                 locations,
@@ -509,7 +534,7 @@ class Pipeline:
         for issue in smap.issues.values():
             rule = RULES[issue.rule]
             locations = [loc.as_dict() for loc in issue.locations]
-            record, contract = self._evidence(
+            record, contract = self.evidence(
                 network.TOOL,
                 f"{rule.title}: {locations[0]['path']}:{locations[0]['line']}",
                 locations,
@@ -554,6 +579,7 @@ class Pipeline:
                 confidence=rule.confidence,
                 observation=Observation.STATIC,
                 component_id=ids[issue.component],
+                subject=component.name[:300],
             )
             findings.append((row, finding, record.id))
 
@@ -657,6 +683,14 @@ def _github_client(settings: Settings) -> Callable[[], httpx.Client]:
         base_url=settings.github_api_url,
         timeout=httpx.Timeout(30, read=60),
         headers={"Accept": "application/vnd.github+json", "User-Agent": "vibe-audit"},
+    )
+
+
+def _osv_client(settings: Settings) -> Callable[[], httpx.Client]:
+    return lambda: httpx.Client(
+        base_url=settings.osv_api_url,
+        timeout=httpx.Timeout(20, read=60),
+        headers={"User-Agent": "vibe-audit"},
     )
 
 

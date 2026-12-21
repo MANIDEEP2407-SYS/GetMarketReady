@@ -11,6 +11,7 @@ import type { Application, AuditSummary, RequirementKind, Source } from "@/lib/t
 import { AuthorizeForm } from "./authorize-form";
 import { SourceForm } from "./source-form";
 import { StartAuditButton } from "./start-audit";
+import { VerifyHost } from "./verify-host";
 
 const load = (id: string) => apiGet<Application>(`/applications/${encodeURIComponent(id)}`);
 
@@ -70,7 +71,11 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
   const checklist = [
     { done: app.requirements.length > 0, label: "Expected behaviour described" },
     { done: auditable, label: "URL or source code added" },
-    { done: active.size > 0, label: "Active testing authorized (optional)" },
+    { done: active.size > 0, label: "Live checks authorized (optional)" },
+    {
+      done: app.verifications.some((v) => v.verified_at && active.has(v.host)),
+      label: "Control of an authorized host proven (optional)",
+    },
   ];
 
   return (
@@ -105,7 +110,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
       <div className="space-y-6">
         <Panel title="Readiness for an audit">
-          <ul className="grid gap-3 sm:grid-cols-3">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {checklist.map((item) => (
               <li key={item.label} className="flex items-start gap-2 text-sm">
                 <Badge tone={item.done ? "good" : "neutral"}>{item.done ? "Done" : "To do"}</Badge>
@@ -115,8 +120,8 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
           </ul>
           <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
             {hasCode
-              ? "Source code is what the current agent reads. "
-              : "The current agent reads source code; with only a URL, the audit can map nothing yet. "}
+              ? "The Network and Security agents read the source code; the Security agent also checks live sites you have authorized and proven control of. "
+              : "With only a URL, the audit can check the live site (once authorized and proven) but cannot map or scan code. "}
             {planned?.length
               ? `Not yet available: ${planned.map((c) => c.name.toLowerCase()).join(", ")}.`
               : ""}
@@ -125,7 +130,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
         <Panel
           title="Audits"
-          description="An audit runs the Network agent: it maps endpoints, outbound calls, datastores and third parties from your source code, with every item linked to the lines that show it."
+          description="An audit runs the Network agent, which maps endpoints, outbound calls, datastores and third parties from your source code, and the Security agent, which checks the code, its pinned dependencies and any authorized, verified live host. Every result links to the evidence for it."
           actions={
             can("edit") && (
               <StartAuditButton
@@ -201,8 +206,8 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
         </Panel>
 
         <Panel
-          title="Active security testing"
-          description="Without authorization, agents may only read what you submit and make ordinary requests. You will also have to prove you control the host before any active test runs."
+          title="Live security checks"
+          description="The Security agent checks a live site only when you have authorized testing of its host and proven you control it. The checks are passive and read-only: headers, TLS, cookies, CORS and two well-known exposed files. Without both steps, agents only read what you submit."
         >
           {consent.length > 0 && (
             <ul className="mb-5 divide-y divide-line border-b border-line">
@@ -235,6 +240,19 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
                 </li>
               ))}
             </ul>
+          )}
+          {can("authorize_testing") && active.size > 0 && (
+            <div className="mb-5 space-y-5 border-b border-line pb-5">
+              <h3 className="text-sm font-semibold">Proof of control</h3>
+              {[...active].map((host) => (
+                <VerifyHost
+                  key={host}
+                  applicationId={app.id}
+                  host={host}
+                  verification={app.verifications.find((v) => v.host === host)}
+                />
+              ))}
+            </div>
           )}
           {!can("authorize_testing") ? (
             <p className="text-sm text-muted">Only workspace owners and admins can authorize testing.</p>

@@ -82,7 +82,9 @@ def test_findings_cite_evidence_and_hypotheses_stay_below_verified(user, shop, r
     components = {
         c["id"]: c["name"] for c in user.get(f"/audits/{audit_id}/map").json()["components"]
     }
-    findings = user.get(f"/audits/{audit_id}/findings").json()
+    findings = [
+        f for f in user.get(f"/audits/{audit_id}/findings").json() if f["agent"] == "network"
+    ]
     assert {(f["rule"], components[f["component_id"]]) for f in findings} == EXPECTED_FINDINGS
     assert [f["rule"] for f in findings] == [
         "NET-CORS-REFLECT",
@@ -108,8 +110,8 @@ def test_progress_coverage_and_profile_are_recorded(user, shop, run_audit):
     assert messages[-1].startswith("Audit complete")
     assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)
 
-    (run,) = audit["runs"]
-    assert run["agent"] == "network" and run["state"] == "complete"
+    run = next(r for r in audit["runs"] if r["agent"] == "network")
+    assert run["state"] == "complete"
     coverage = {c["check"]: c for c in run["coverage"]}
     assert not coverage["Runtime traffic capture"]["performed"]
     assert coverage["Plain-language summary by a language model"]["reason"] == (
@@ -222,6 +224,26 @@ def test_the_contract_stops_a_finding_that_breaks_the_evidence_rules(
     assert user.get(f"/audits/{audit_id}/findings").json() == []
 
 
+def test_the_contract_stops_a_verified_finding_backed_only_by_inference(
+    user, shop, run_audit, monkeypatch
+):
+    """Per-finding checks cannot see evidence; only the whole-result check can stop this."""
+    from vibe_audit.contracts import EvidenceMethod
+
+    original = pipeline.Pipeline.evidence
+
+    def inferred(self, *args, **kwargs):
+        return original(self, *args, **{**kwargs, "method": EvidenceMethod.MODEL_INFERENCE})
+
+    monkeypatch.setattr(pipeline.Pipeline, "evidence", inferred)
+    audit_id = start(user, shop)
+    run_audit(audit_id)
+    audit = user.get(f"/audits/{audit_id}").json()
+    assert audit["state"] == "failed"
+    assert audit["counts"]["components"] == 0
+    assert user.get(f"/audits/{audit_id}/findings").json() == []
+
+
 def test_a_retried_attempt_starts_clean(user, shop, run_audit, db):
     audit_id = start(user, shop)
     run_audit(audit_id)
@@ -231,7 +253,7 @@ def test_a_retried_attempt_starts_clean(user, shop, run_audit, db):
     run_audit(audit_id)
     audit = user.get(f"/audits/{audit_id}").json()
     assert audit["state"] == "complete"
-    assert len(audit["runs"]) == 1
+    assert sorted(r["agent"] for r in audit["runs"]) == ["network", "security"]
     assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)
 
 
@@ -446,7 +468,7 @@ def test_model_summary_is_labelled_and_cannot_invent_components(user, shop, run_
     run_audit(audit_id, provider=provider)
 
     audit = user.get(f"/audits/{audit_id}").json()
-    (run,) = audit["runs"]
+    run = next(r for r in audit["runs"] if r["agent"] == "network")
     notes = run["interpretation"]
     assert notes["method"] == "model_inference"
     assert notes["summary"].startswith("A shop")

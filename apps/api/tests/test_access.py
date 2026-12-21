@@ -12,7 +12,7 @@ from vibe_audit.identity.access import Permission
 from vibe_audit.identity.models import Membership, User
 
 
-def requests_for(app_id, source_id, auth_id, version):
+def requests_for(app_id, source_id, auth_id, version, verification_id):
     """Every route that takes an application ID, with a body that is otherwise valid."""
     base = f"/applications/{app_id}"
     edit, consent = Permission.EDIT, Permission.AUTHORIZE_TESTING
@@ -40,6 +40,13 @@ def requests_for(app_id, source_id, auth_id, version):
         "list audits": ("GET", f"{base}/audits", {}, Permission.VIEW),
         "authorize": ("POST", f"{base}/authorizations", grant, consent),
         "revoke": ("POST", f"{base}/authorizations/{auth_id}/revoke", {}, consent),
+        "verify host": (
+            "POST",
+            f"{base}/verifications",
+            {"json": {"target_host": "shop.example.com"}},
+            consent,
+        ),
+        "check host": ("POST", f"{base}/verifications/{verification_id}/check", {}, consent),
         "delete source": ("DELETE", f"{base}/sources/{source_id}", {}, edit),
         "delete": ("DELETE", base, {}, Permission.DELETE),
     }
@@ -55,7 +62,10 @@ def target(user):
     version = user.get("/applications/authorization-statement").json()["version"]
     grant = {"target_host": "shop.example.com", "statement_version": version, "accepted": True}
     consent = user.post(f"/applications/{app_id}/authorizations", json=grant).json()
-    return app_id, requests_for(app_id, source["id"], consent["id"], version)
+    verification = user.post(
+        f"/applications/{app_id}/verifications", json={"target_host": "shop.example.com"}
+    ).json()
+    return app_id, requests_for(app_id, source["id"], consent["id"], version, verification["id"])
 
 
 def send(api, request):
@@ -65,7 +75,13 @@ def send(api, request):
 
 def test_every_application_route_is_covered(app):
     """Fails when a route is added without being listed in requests_for."""
-    placeholders = ("{application_id}", "{source_id}", "{authorization_id}", "v")
+    placeholders = (
+        "{application_id}",
+        "{source_id}",
+        "{authorization_id}",
+        "v",
+        "{verification_id}",
+    )
     listed = {(method, path) for method, path, _, _ in requests_for(*placeholders).values()}
     actual = {
         (method.upper(), path.removeprefix("/api/v1"))

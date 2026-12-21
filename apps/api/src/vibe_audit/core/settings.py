@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     # audit of the same commit needs no download. 0 turns this off.
     repository_cache_days: int = 7
 
+    # Security agent. Vulnerability data comes from OSV (https://osv.dev), queried by exact version.
+    osv_api_url: str = "https://api.osv.dev"
+    osv_max_advisories: int = 100
+    # Passive checks of live hosts: read-only requests, at most this many, this far apart.
+    probe_max_requests: int = 40
+    probe_min_interval_seconds: float = 0.5
+    # Lets passive checks reach 127.0.0.1 over http, for local fixtures. Refused in production.
+    probe_allow_loopback: bool = False
+
     # Background work
     worker_poll_seconds: float = 1.0
     job_lease_seconds: int = 120
@@ -70,6 +79,8 @@ class Settings(BaseSettings):
             not origin.startswith("https://") for origin in self.allowed_origins
         ):
             raise ValueError("production allowed_origins must all be https")
+        if self.environment == "production" and self.probe_allow_loopback:
+            raise ValueError("probe_allow_loopback is for local development and tests only")
         return self
 
 

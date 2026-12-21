@@ -117,4 +117,5 @@ class FindingOut(Orm):
     confidence: float
     observation: str
     component_id: UUID | None
+    subject: str | None
     evidence: list[EvidenceOut] = []

@@ -19,7 +19,7 @@ export function EvidenceDetails({ evidence }: { evidence: Evidence | undefined }
         {evidence.locations.map((at) => (
           <li key={`${at.source}:${at.path}:${at.line}`} className="min-w-0">
             <p className="font-mono text-xs wrap-anywhere text-accent">
-              {at.path}:{at.line}
+              {at.line > 0 ? `${at.path}:${at.line}` : at.path}
             </p>
             {at.excerpt && (
               <pre className="mt-1 overflow-x-auto rounded border border-line bg-ground px-2 py-1 font-mono text-xs text-ink">

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 
 from vibe_audit.applications.models import Environment
 
@@ -72,6 +72,25 @@ class AuthorizationOut(OrmModel):
     revoked_at: datetime | None
 
 
+class VerificationOut(OrmModel):
+    id: UUID
+    host: str
+    token: str
+    path: str = "/.well-known/vibe-audit.txt"
+    verified_at: datetime | None
+    last_checked_at: datetime | None
+    last_error: str | None
+
+    @computed_field
+    @property
+    def line(self) -> str:
+        return f"vibe-audit-verification={self.token}"
+
+
+class VerificationInput(BaseModel):
+    target_host: Annotated[str, Field(min_length=1, max_length=255)]
+
+
 class ApplicationSummary(BaseModel):
     id: UUID
     name: str
@@ -93,3 +112,4 @@ class ApplicationOut(OrmModel):
     requirements: list[RequirementOut]
     sources: list[SourceOut]
     authorizations: list[AuthorizationOut]
+    verifications: list[VerificationOut]

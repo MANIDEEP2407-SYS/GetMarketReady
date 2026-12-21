@@ -89,7 +89,7 @@ export const severityTone = {
 } as const;
 
 export const verificationLabel = {
-  verified: "Found in source",
+  verified: "Confirmed",
   hypothesis: "Unconfirmed",
   disputed: "Disputed",
   refuted: "Ruled out",

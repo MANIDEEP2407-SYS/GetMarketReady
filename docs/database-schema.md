@@ -25,6 +25,7 @@ erDiagram
 | `requirements` | Expected features, user journeys, external services | Stable IDs, so M4 can map each stated intent to test cases |
 | `sources` | URL, GitHub repository, ZIP or document | SHA-256 and size for stored files; composite FK to application |
 | `test_authorizations` | Consent for active testing of one host | Statement version, grantor, expiry, revocation |
+| `host_verifications` (M3) | Proof-of-control token for one host of an application | Unique (application, host); composite FK to the application; `verified_at` cleared when a check fails |
 | `audit_events` | Append-only platform log | Trigger rejects changes; no FKs, so entries outlive their subjects |
 | `login_attempts` | Throttling | Email stored as a hash |
 
@@ -52,7 +53,7 @@ erDiagram
 | `audit_progress` | Progress messages shown live | |
 | `evidence` | What a tool read or ran | Method, tool and version, file locations with redacted excerpts, SHA-256; unique (id, audit_id) |
 | `components`, `component_edges` | Architecture map | Every row has a NOT NULL `evidence_id`, with a composite FK (evidence_id, audit_id) so it can only cite evidence from its own audit; `observed` is static in M2 |
-| `findings`, `finding_evidence` | Findings and the evidence behind them | Fingerprint unique per audit; severity, verification and confidence checked by the database as well as by the contract |
+| `findings`, `finding_evidence` | Findings and the evidence behind them | Fingerprint unique per audit; severity, verification and confidence checked by the database as well as by the contract; `subject` (M3) names the file, package or URL when the finding is not about a map component |
 | `model_calls` | Every language model call | Tokens, cost, status; survives the deletion of a retried run so spend keeps counting |
 
 ## Planned

@@ -42,6 +42,7 @@ test("signed-in pages", async ({ page }) => {
 
 test("roadmap shows planned work as planned", async ({ page }) => {
   await page.goto("/roadmap");
-  await expect(page.getByRole("listitem").filter({ hasText: "Security agent" })).toContainText("Planned");
+  await expect(page.getByRole("listitem").filter({ hasText: "Security agent" })).toContainText("Available");
+  await expect(page.getByRole("listitem").filter({ hasText: "Sandbox runner" })).toContainText("Planned");
   await expect(page.getByRole("listitem").filter({ hasText: "Activity log" })).toContainText("Available");
 });

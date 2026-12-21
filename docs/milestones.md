@@ -6,7 +6,7 @@ A milestone is finished when its acceptance checks pass against real behaviour, 
 |---|---|---|
 | **1** (done) | Accounts, workspaces and roles, applications with requirements, URL/GitHub/ZIP/document submission, testing authorization, dashboard, activity log | A new user can register, submit an application, authorize testing and see it all recorded; another tenant cannot see any of it |
 | **2** (done, except G1) | Worker and queue, evidence store, LLM gateway, source profiler, GitHub App (G1), Network agent with architecture map, live progress | A repository with known APIs yields a map in which every node and edge links to file evidence |
-| **3** | Sandbox runner, SAST/SCA/secret scanning, host proof of control, scoped DAST, Security agent | Planted vulnerabilities in a fixture app are found; a clean fixture has no verified highs; out-of-scope hosts are refused |
+| **3** (done, except the sandbox and active tests) | Sandbox runner, SAST/SCA/secret scanning, host proof of control, scoped DAST, Security agent | Planted vulnerabilities in a fixture app are found; a clean fixture has no verified highs; out-of-scope hosts are refused |
 | **4** | Feature discovery, requirement-to-test generation, Playwright and API execution, Functional agent | A fixture with one deliberately broken flow reports exactly that flow as failed, with a trace |
 | **5** | Accessibility and journey measurement, heuristic review, Feature Value Analysis, Product agent | Measured results and heuristics are visibly distinct; low-certainty removals ask the user |
 | **6** | Complete Chief agent, scoring, prioritisation, report dashboard, PDF and JSON, PR review and version comparison (G2) | Contradictions are resolved or shown as disputed; every report claim resolves to evidence |
@@ -19,7 +19,7 @@ A milestone is finished when its acceptance checks pass against real behaviour, 
 | Risk | Milestone | Approach |
 |---|---|---|
 | Running untrusted code on shared hosts | 3 | Plain Docker is not a sufficient boundary for multi-tenant use. Budget for gVisor or microVMs before public launch |
-| Scanner rule licensing | 3 | Semgrep's engine and its maintained rule packs carry different licences, and the packs restrict use in competing services. Review before choosing; Opengrep and self-written rules are the fallback |
+| Scanner rule licensing | 3 | Settled for now with self-written rules ([ADR 0005](adr/0005-own-rules-osv-and-passive-live-checks.md)); revisit when external scanners can run in containers |
 | Scanner supply chain | 3 | Pin tools by digest, mirror them, run without network where possible |
 | Model cost per audit | 2 | Budget enforcement ships with the first agent, not later |
 | Prompt injection from submitted code | 2 | Fixed tool allowlists per task, untrusted-data wrapping, fixtures containing injections in the test suite |

@@ -16,8 +16,8 @@ const agents = [
     tick: "bg-security",
     name: "Security",
     question: "How could it be abused?",
-    checks: "Injection, access control, leaked secrets, vulnerable dependencies",
-    proof: "Scanner output and safe reproductions",
+    checks: "Injection patterns, leaked secrets, vulnerable dependencies, live headers and TLS",
+    proof: "Source lines, advisory IDs and captured responses today; safe reproductions are planned",
   },
   {
     id: "agent.functional",
@@ -83,8 +83,9 @@ export default async function Landing() {
           </ButtonLink>
         </div>
         <p className="mt-5 max-w-xl text-sm text-muted">
-          In development: the Network agent maps an application from its source code today. The security,
-          functional and product agents do not run yet, and nothing is scored.
+          In development: today the Network agent maps an application from its source code, and the Security
+          agent checks the code, its dependencies and, with your permission, the live site. The functional and
+          product agents do not run yet, and nothing is scored.
         </p>
       </section>
 

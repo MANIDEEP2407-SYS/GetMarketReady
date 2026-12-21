@@ -2,7 +2,7 @@
 
 The Chief Intelligence Agent is a deterministic state machine that calls a model at specific decision points. It is not a free-running model loop. This makes runs resumable, testable and bounded. Built in M2 (single agent) and completed in M6.
 
-**What M2 runs.** `audits/pipeline.py` is the single-agent version: *queued → profiling (read sources, profile the stack) → investigating (static network map) → interpreting (optional model summary) → reporting (validate against the contract, then save) → complete*. Cancellation and the time limit are checked between stages. A failure stores a fixed message, never internal details. A retried attempt deletes the previous attempt's evidence, map and findings first. Planning, parallel agents, reconciliation and scoring are not built.
+**What runs today (M3).** `audits/pipeline.py` runs two agents one after the other: *queued → profiling (read sources, profile the stack) → investigating (static network map) → interpreting (optional model summary of the map; the Network run ends here) → security (static rules and dependency advisories) → testing (passive checks of authorized, verified hosts) → reporting → complete*. Each agent's result is validated against the contract before anything is saved, and each has its own `agent_runs` row with its own coverage. Cancellation and the time limit are checked between stages. A failure stores a fixed message, never internal details. A retried attempt deletes the previous attempt's evidence, map and findings first. Planning, parallel agents, reconciliation and scoring are not built.
 
 ```mermaid
 stateDiagram-v2

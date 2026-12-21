@@ -60,21 +60,45 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         "off unless a model is configured",
         2,
     ),
+    (
+        "agent.security",
+        "audit",
+        "Security agent",
+        "Security rules over the source, committed secrets and credential files, known "
+        "vulnerabilities in pinned dependencies (OSV), and passive read-only checks of live hosts "
+        "you authorize and prove you control",
+        3,
+    ),
+    (
+        "host_verification",
+        "platform",
+        "Proof of host control",
+        "A token served from your site, checked again before every live check",
+        3,
+    ),
 ]
 
 PLANNED: list[tuple[str, Area, str, str, int]] = [
+    (
+        "sandbox",
+        "audit",
+        "Sandbox runner",
+        "Runs submitted code in an isolated container for dynamic tests; needs a container "
+        "runtime with gVisor or microVM isolation",
+        3,
+    ),
+    (
+        "agent.security.active",
+        "audit",
+        "Active security tests",
+        "Authenticated, payload-based tests against a sandboxed copy of the application",
+        3,
+    ),
     (
         "agent.network.runtime",
         "audit",
         "Runtime network checks",
         "Captured traffic and passive TLS, header and CORS probes of the live site",
-        3,
-    ),
-    (
-        "agent.security",
-        "audit",
-        "Security agent",
-        "SAST, dependency, secret and authorized dynamic testing",
         3,
     ),
     (

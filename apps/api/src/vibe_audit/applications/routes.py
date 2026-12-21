@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+import secrets
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -9,9 +10,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from vibe_audit.activity.service import record
+from vibe_audit.analysis import probes
 from vibe_audit.applications import intake
 from vibe_audit.applications.models import (
     Application,
+    HostVerification,
     Requirement,
     RequirementKind,
     Source,
@@ -27,6 +30,8 @@ from vibe_audit.applications.schemas import (
     GithubSource,
     SourceOut,
     UrlSource,
+    VerificationInput,
+    VerificationOut,
 )
 from vibe_audit.core.errors import AppError, not_found
 from vibe_audit.core.settings import Settings
@@ -39,6 +44,7 @@ from vibe_audit.identity.access import (
     Config,
     Db,
 )
+from vibe_audit.net.guarded import Prober, make_prober
 from vibe_audit.storage.objects import ObjectStore, get_object_store
 
 router = APIRouter(prefix="/applications", tags=["applications"])
@@ -352,3 +358,76 @@ def revoke_authorization(
         _log(db, caller, "testing.revoked", application.id, host=host)
         db.commit()
     return AuthorizationOut.model_validate(authorization)
+
+
+# --- proof of control -----------------------------------------------------------------------
+
+
+def get_probers(settings: Config) -> Callable[[set[str]], Prober]:
+    return lambda scope: make_prober(scope, settings)
+
+
+Probers = Annotated[Callable[[set[str]], Prober], Depends(get_probers)]
+CHECK_INTERVAL = timedelta(seconds=5)
+
+
+def _url_for(application: Application, host: str) -> str | None:
+    for source in application.sources:
+        if source.kind == SourceKind.URL and source.facts.get("host") == host:
+            return source.locator
+    return None
+
+
+@router.post("/{application_id}/verifications", status_code=201)
+def start_verification(
+    application_id: UUID, body: VerificationInput, caller: CanAuthorize, db: Db
+) -> VerificationOut:
+    application = _load(db, caller, application_id, lock=True)
+    if not _url_for(application, body.target_host):
+        raise AppError(422, "unknown_host", "Add this host as a URL source first.", "target_host")
+    existing = next((v for v in application.verifications if v.host == body.target_host), None)
+    if existing:
+        return VerificationOut.model_validate(existing)
+    verification = HostVerification(
+        workspace_id=caller.workspace_id,
+        application_id=application.id,
+        host=body.target_host,
+        token=secrets.token_hex(16),
+        created_by=caller.user.id,
+    )
+    db.add(verification)
+    _log(db, caller, "host.verification_started", application.id, host=body.target_host)
+    db.commit()
+    return VerificationOut.model_validate(verification)
+
+
+@router.post("/{application_id}/verifications/{verification_id}/check")
+def check_verification(
+    application_id: UUID,
+    verification_id: UUID,
+    caller: CanAuthorize,
+    db: Db,
+    settings: Config,
+    probers: Probers,
+) -> VerificationOut:
+    application = _load(db, caller, application_id, lock=True)
+    verification = next((v for v in application.verifications if v.id == verification_id), None)
+    if not verification:
+        raise not_found("Verification")
+    url = _url_for(application, verification.host)
+    if not url:
+        raise AppError(409, "unknown_host", "This host is no longer a source of the application.")
+    now = datetime.now(UTC)
+    if verification.last_checked_at and now - verification.last_checked_at < CHECK_INTERVAL:
+        raise AppError(429, "too_soon", "Wait a few seconds before checking again.")
+    base = probes.target_base(url, allow_loopback=settings.probe_allow_loopback)
+    with probers({verification.host}) as prober:
+        problem = probes.check_token(prober, base, verification.token)
+    verification.last_checked_at, verification.last_error = now, problem
+    if problem:
+        verification.verified_at = None
+    elif not verification.verified_at:
+        verification.verified_at = now
+        _log(db, caller, "host.verified", application.id, host=verification.host)
+    db.commit()
+    return VerificationOut.model_validate(verification)

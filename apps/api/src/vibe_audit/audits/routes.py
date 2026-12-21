@@ -98,6 +98,8 @@ def start_audit(application_id: UUID, caller: CanEdit, db: Db, settings: Config)
             "storage_key": s.storage_key,
             "sha256": s.sha256,
             "commit_sha": s.facts.get("commit_sha"),
+            "locator": s.locator if s.kind == "url" else None,
+            "host": s.facts.get("host") if s.kind == "url" else None,
         }
         for s in application.sources
     ]
@@ -184,7 +186,11 @@ def _count(db: Session, model, audit_id: UUID) -> int:
 def get_audit(audit_id: UUID, caller: CanView, db: Db) -> AuditDetail:
     audit = _audit(db, caller, audit_id)
     name = db.scalar(select(Application.name).where(Application.id == audit.application_id))
-    runs = db.scalars(select(AgentRun).where(AgentRun.audit_id == audit.id)).all()
+    runs = db.scalars(
+        select(AgentRun)
+        .where(AgentRun.audit_id == audit.id)
+        .order_by(AgentRun.started_at, AgentRun.agent)
+    ).all()
     progress = db.scalars(
         select(AuditProgress)
         .where(AuditProgress.audit_id == audit.id)

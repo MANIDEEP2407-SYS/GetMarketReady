@@ -61,9 +61,26 @@ def database(tmp_path_factory, worker_id):
 
 @pytest.fixture(scope="session")
 def app(database):
+    from vibe_audit.applications.routes import get_probers
     from vibe_audit.main import create_app
 
-    return create_app()
+    app = create_app()
+    # No test reaches the internet: host checks fail as if the site were down.
+    app.dependency_overrides[get_probers] = lambda: offline_probers
+    return app
+
+
+def offline_probers(scope):
+    import httpx
+
+    from vibe_audit.net.guarded import Prober, guarded_client
+
+    def down(request):
+        raise httpx.ConnectError("offline in tests")
+
+    client, backend = guarded_client(scope)
+    client._transport = httpx.MockTransport(down)
+    return Prober(client, backend, min_interval=0)
 
 
 @pytest.fixture
@@ -150,6 +167,34 @@ def no_network():
     raise AssertionError("this test must not reach GitHub")
 
 
+def no_probes(scope):
+    raise AssertionError(f"this test must not probe {scope}")
+
+
+def fake_osv(advisories: dict, seen: list | None = None):
+    """OSV stand-in. advisories maps 'name@version' to a list of advisory dicts."""
+    import httpx
+
+    by_id = {a["id"]: a for items in advisories.values() for a in items}
+
+    def handler(request):
+        if seen is not None:
+            seen.append(request.url.path)
+        if request.url.path == "/v1/querybatch":
+            import json
+
+            queries = json.loads(request.content)["queries"]
+            results = []
+            for q in queries:
+                found = advisories.get(f"{q['package']['name']}@{q['version']}", [])
+                results.append({"vulns": [{"id": a["id"]} for a in found]} if found else {})
+            return httpx.Response(200, json={"results": results})
+        vuln_id = request.url.path.rsplit("/", 1)[1]
+        return httpx.Response(200, json=by_id[vuln_id])
+
+    return lambda: httpx.Client(transport=httpx.MockTransport(handler), base_url="https://osv.test")
+
+
 @pytest.fixture
 def run_audit(database):
     """Run an audit's pipeline now, in this process, with fakes for the outside world."""
@@ -159,7 +204,15 @@ def run_audit(database):
     from vibe_audit.llm.gateway import Gateway
     from vibe_audit.storage.objects import get_object_store
 
-    def run(audit_id, *, provider=None, github=no_network, **settings_overrides):
+    def run(
+        audit_id,
+        *,
+        provider=None,
+        github=no_network,
+        osv=None,
+        probers=no_probes,
+        **settings_overrides,
+    ):
         settings = get_settings().model_copy(update=settings_overrides)
         with Session(get_engine(), expire_on_commit=False) as db:
             Pipeline(
@@ -169,6 +222,8 @@ def run_audit(database):
                 store=get_object_store(),
                 gateway=Gateway(provider, settings),
                 github=github,
+                osv=osv or fake_osv({}),
+                probers=probers,
             ).run()
 
     return run

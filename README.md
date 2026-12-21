@@ -2,7 +2,7 @@
 
 A platform that will audit, improve and build web applications using specialised agents whose findings must be backed by evidence.
 
-**Status: Milestone 2 of 9.** You can create an account, submit applications and authorize testing, and run an audit. An audit runs **one agent, Network**: it reads the submitted source code and draws a map of pages, endpoints, datastores and third parties, with every item linked to the lines that show it, plus a few network findings. The security, functional and product agents do not run yet, nothing is scored, and live sites are not probed. `GET /api/v1/capabilities` and the Roadmap page list what is available and what is planned.
+**Status: Milestone 3 of 9.** You can create an account, submit applications, authorize testing and prove you control a host, and run an audit. An audit runs **two agents**. **Network** reads the submitted source code and draws a map of pages, endpoints, datastores and third parties, with every item linked to the lines that show it. **Security** checks the code with its own rules, looks up pinned dependencies in the OSV vulnerability database, and makes passive, read-only checks (headers, TLS, cookies, CORS, exposed files) of live hosts that you have both authorized and proven control of. Nothing submitted is executed: there is no sandbox yet, so active security tests are not run. The functional and product agents do not run yet, and nothing is scored. `GET /api/v1/capabilities` and the Roadmap page list what is available and what is planned.
 
 ## Run it
 
@@ -26,6 +26,8 @@ $env:VIBE_MODEL_PROVIDER = "anthropic"
 ```
 
 Each audit may spend up to `VIBE_AUDIT_MODEL_BUDGET_USD` (default 0.50); the budget is checked before every call. The model only describes components that the deterministic scan found; it cannot add findings or components.
+
+**Security checks.** Dependency lookups call `https://api.osv.dev` (only package names and versions are sent; set `VIBE_OSV_API_URL` to use a mirror). A live site is checked only after you authorize testing of its host on the application page and serve the verification line shown there at `https://<host>/.well-known/vibe-audit.txt`. Each audit sends at most `VIBE_PROBE_MAX_REQUESTS` (default 40) GET or HEAD requests per host, `VIBE_PROBE_MIN_INTERVAL_SECONDS` (default 0.5) apart.
 
 In a second terminal:
 
@@ -55,5 +57,5 @@ GitHub Actions runs all four on every pull request and on pushes to `main` ([.gi
 - [Agent contracts](docs/agent-contracts.md)
 - [Orchestration, scoring and prioritisation](docs/orchestration.md)
 - [Security model](docs/security-model.md)
-- [Milestone plan](docs/milestones.md) and the reports for [Milestone 1](docs/milestones/m1-report.md) and [Milestone 2](docs/milestones/m2-report.md)
+- [Milestone plan](docs/milestones.md) and the reports for [Milestone 1](docs/milestones/m1-report.md), [Milestone 2](docs/milestones/m2-report.md) and [Milestone 3](docs/milestones/m3-report.md)
 - [Decision records](docs/adr)

@@ -26,6 +26,20 @@ const KIND_HEADING: Record<ComponentKind, string> = {
   external: "Third parties",
 };
 
+const agentInfo = {
+  network: {
+    name: "Network and infrastructure",
+    short: "Network",
+    summary: "Static map of how the application communicates, from its source code.",
+  },
+  security: {
+    name: "Security",
+    short: "Security",
+    summary:
+      "Security rules over the source, committed secrets, known-vulnerable dependencies, and passive checks of authorized, verified hosts.",
+  },
+} as const;
+
 export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
   const { id } = await params;
   const [me, audit, capabilities] = await Promise.all([getMe(), load(id), getCapabilities()]);
@@ -37,8 +51,9 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
       ])
     : [null, null];
   const run = audit.runs.find((r) => r.agent === "network");
+  const ran = new Set(audit.runs.map((r) => `agent.${r.agent}`));
   const notRun = (capabilities ?? []).filter(
-    (c) => /^agent\.[a-z]+$/.test(c.id) && c.id !== "agent.network" && c.status === "planned",
+    (c) => /^agent\.[a-z]+$/.test(c.id) && !ran.has(c.id) && c.status === "planned",
   );
   const names = new Map(map?.components.map((c) => [c.id, c.name]));
 
@@ -61,15 +76,21 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
 
         <Panel
           title="Agents"
-          description="This version runs one agent. A dimension that was not checked has no result, which is not the same as a clean result."
+          description="This version runs two agents. A dimension that was not checked has no result, which is not the same as a clean result."
         >
           <ul className="grid gap-3 sm:grid-cols-2">
-            <li className="rounded-md border border-line p-3">
-              <p className="flex items-center gap-2 text-sm font-medium">
-                Network and infrastructure <Badge tone={run?.state === "complete" ? "good" : "neutral"}>{run?.state ?? "waiting"}</Badge>
-              </p>
-              <p className="mt-1 text-sm text-muted">Static map of how the application communicates, from its source code.</p>
-            </li>
+            {(["network", "security"] as const).map((agent) => {
+              const agentRun = audit.runs.find((r) => r.agent === agent);
+              return (
+                <li key={agent} className="rounded-md border border-line p-3">
+                  <p className="flex items-center gap-2 text-sm font-medium">
+                    {agentInfo[agent].name}{" "}
+                    <Badge tone={agentRun?.state === "complete" ? "good" : "neutral"}>{agentRun?.state ?? "waiting"}</Badge>
+                  </p>
+                  <p className="mt-1 text-sm text-muted">{agentInfo[agent].summary}</p>
+                </li>
+              );
+            })}
             {notRun.map((c) => (
               <li key={c.id} className="rounded-md border border-dashed border-line p-3">
                 <p className="flex items-center gap-2 text-sm font-medium">
@@ -183,12 +204,20 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                   {findings.map((f) => (
                     <li key={f.id} className="rounded-md border border-line p-4">
                       <div className="flex flex-wrap items-center gap-2">
+                        <Badge>{agentInfo[f.agent as keyof typeof agentInfo]?.short ?? f.agent}</Badge>
                         <Badge tone={severityTone[f.severity]}>{f.severity}</Badge>
                         <Badge tone={f.verification === "verified" ? "good" : "neutral"}>{verificationLabel[f.verification]}</Badge>
-                        <span className="text-xs text-muted">confidence {Math.round(f.confidence * 100)}%</span>
+                        <span className="text-xs text-muted">
+                          confidence {Math.round(f.confidence * 100)}% ·{" "}
+                          {f.observation === "runtime" ? "observed on the live site" : "read from the source"}
+                        </span>
                       </div>
                       <h3 className="mt-2 font-medium">{f.title}</h3>
-                      {f.component_id && <p className="font-mono text-xs text-muted">{names.get(f.component_id)}</p>}
+                      {(f.component_id || f.subject) && (
+                        <p className="font-mono text-xs wrap-anywhere text-muted">
+                          {f.component_id ? names.get(f.component_id) : f.subject}
+                        </p>
+                      )}
                       <p className="mt-2 text-sm">{f.description}</p>
                       <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                         <div>
@@ -212,22 +241,32 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-muted">The Network agent recorded no findings. Other dimensions were not checked.</p>
+                <p className="text-sm text-muted">
+                  The Network and Security agents recorded no findings. Functional and product dimensions were not
+                  checked, and the coverage list below shows what the two agents did not check.
+                </p>
               )}
             </Panel>
 
             <Panel title="Coverage" description="What this audit examined, and what it did not.">
-              <ul className="space-y-2 text-sm">
-                {run.coverage.map((c, index) => (
-                  <li key={index} className="flex items-start gap-2">
-                    <Badge tone={c.performed ? "good" : "neutral"}>{c.performed ? "Checked" : "Not checked"}</Badge>
-                    <span>
-                      {c.check}
-                      {c.reason && <span className="block text-muted">{c.reason}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              {audit.runs.map((agentRun) => (
+                <section key={agentRun.id} className="not-first:mt-6">
+                  <h3 className="mb-2 text-sm font-semibold">
+                    {agentInfo[agentRun.agent as keyof typeof agentInfo]?.name ?? agentRun.agent}
+                  </h3>
+                  <ul className="space-y-2 text-sm">
+                    {agentRun.coverage.map((c, index) => (
+                      <li key={index} className="flex items-start gap-2">
+                        <Badge tone={c.performed ? "good" : "neutral"}>{c.performed ? "Checked" : "Not checked"}</Badge>
+                        <span className="min-w-0 wrap-anywhere">
+                          {c.check}
+                          {c.reason && <span className="block text-muted">{c.reason}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
               {audit.profile?.sources.map((s) => (
                 <p key={s.source} className="mt-4 border-t border-line pt-4 text-sm text-muted">
                   {s.source}

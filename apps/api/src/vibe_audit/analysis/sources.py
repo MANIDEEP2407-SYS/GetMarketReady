@@ -61,7 +61,11 @@ TEXT_SUFFIXES = {
     ".yml",
     ".prisma",
     ".md",
+    ".lock",
 }
+# Lockfiles are often larger than source files; they get ten times the per-file limit.
+LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "poetry.lock", "uv.lock", "pdm.lock"}
+LOCKFILE_FACTOR = 10
 # Files that hold real credentials are never read.
 NEVER_READ = {".env", ".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519"}
 
@@ -83,6 +87,7 @@ class ReadStats:
     skipped_secret_file: int = 0
     skipped_binary: int = 0
     skipped_link: int = 0
+    secret_files: list[str] = field(default_factory=list)  # paths only; never read
     stopped_at_limit: bool = False
     languages: dict[str, int] = field(default_factory=dict)
 
@@ -118,11 +123,13 @@ def read_archive(
             name = pure.name.lower()
             if name in NEVER_READ or (name.startswith(".env.") and "example" not in name):
                 stats.skipped_secret_file += 1
+                stats.secret_files.append(path)
                 continue
             if pure.suffix.lower() not in TEXT_SUFFIXES:
                 stats.skipped_type += 1
                 continue
-            if entry.file_size > max_file_bytes:
+            limit = max_file_bytes * (LOCKFILE_FACTOR if name in LOCKFILES else 1)
+            if entry.file_size > limit:
                 stats.skipped_large += 1
                 continue
             if stats.bytes_read + entry.file_size > max_total_bytes:
@@ -130,8 +137,8 @@ def read_archive(
                 return
             with archive.open(entry) as member:
                 # Read one byte past the declared size: a lying header cannot make us read more.
-                data = member.read(max_file_bytes + 1)
-            if len(data) > max_file_bytes:
+                data = member.read(limit + 1)
+            if len(data) > limit:
                 stats.skipped_large += 1
                 continue
             if b"\x00" in data[:8192]:

@@ -55,6 +55,17 @@ export type Authorization = {
   revoked_at: string | null;
 };
 
+export type Verification = {
+  id: string;
+  host: string;
+  token: string;
+  path: string;
+  line: string;
+  verified_at: string | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+};
+
 export type Application = {
   id: string;
   name: string;
@@ -67,6 +78,7 @@ export type Application = {
   requirements: { id: string; kind: RequirementKind; text: string }[];
   sources: Source[];
   authorizations: Authorization[];
+  verifications: Verification[];
 };
 
 export type ActivityEvent = {
@@ -198,6 +210,7 @@ export type Finding = {
   confidence: number;
   observation: "static" | "runtime";
   component_id: string | null;
+  subject: string | null;
   evidence: Evidence[];
 };
 

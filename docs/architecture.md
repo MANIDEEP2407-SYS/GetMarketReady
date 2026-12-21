@@ -23,9 +23,11 @@ flowchart LR
   K --> P
   K --> O
   K -->|archive download| GH[codeload.github.com]
+  K -->|package names and versions| OSV[api.osv.dev]
+  K -->|guarded GET/HEAD, verified hosts only| T[Target application]
   K -->|optional, budgeted| L[LLM gateway]
-  K -. planned M3 .-> S[Sandbox runner]
-  S -. egress allowlist .-> T[Target application]
+  K -. planned .-> S[Sandbox runner]
+  S -. egress allowlist .-> T
   A -. planned .-> G[GitHub App]
   G -. webhooks .-> A
 ```
@@ -37,7 +39,7 @@ flowchart LR
 | PostgreSQL | System of record. | M1 |
 | Object storage | Uploaded archives, documents, evidence blobs, reports. Local disk driver in M1, S3 driver in M9. | M1 (local) |
 | Worker (`python -m vibe_audit.jobs.worker`) | Runs audits from a PostgreSQL job queue ([ADR 0004](adr/0004-postgres-job-queue.md)). Same code base and image as the API. | M2 |
-| Sandbox runner | Runs tools and submitted code in isolated containers. | M3 |
+| Sandbox runner | Runs tools and submitted code in isolated containers. | planned: needs a container runtime with gVisor or microVM isolation |
 
 The browser only ever talks to the web origin. Next.js rewrites `/api/*` to the API, so the session cookie stays first-party and the API needs no CORS allowance.
 
@@ -57,10 +59,13 @@ vibe_audit/
   analysis/      source reader, stack profiler, static network map, rules,
                  secret redaction                                            M2
   llm/           provider-independent gateway, pricing, Anthropic provider   M2
+  net/           guarded outbound HTTP client and read-only prober           M3
+  analysis/      + security rules, dependency lockfiles and OSV, live probes M3
+  audits/security.py  the Security agent                                     M3
   --- planned ---
   orchestration/ Chief Intelligence Agent across several agents  M6 (M2 runs one agent from audits/)
-  agents/        security M3, functional M4, product M5
-  tools/         tool execution layer, sandbox client            M3
+  agents/        functional M4, product M5 (Security lives in audits/ for now)
+  tools/         tool execution layer, sandbox client            needs a container runtime
   scm/           Git Intelligence Engine: GitHub App, webhooks   G1 not yet built; M6, M8
   scoring/ reports/                                              M6
   builder/                                                       M7
