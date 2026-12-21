@@ -46,6 +46,8 @@ Open http://localhost:3000. The API documentation is at http://localhost:3000/ap
 | Types and lint | `apps/web` | `npm run typecheck` and `npm run lint` |
 | Browser, accessibility, responsive layout | `apps/web` | `npm run test:e2e` (uses installed Chrome; starts the API and worker if they are not running) |
 
+GitHub Actions runs all four on every pull request and on pushes to `main` ([.github/workflows/ci.yml](.github/workflows/ci.yml)), against PostgreSQL 16 in a service container and Playwright's Chromium instead of installed Chrome.
+
 ## Documentation
 
 - [Architecture and repository structure](docs/architecture.md)
