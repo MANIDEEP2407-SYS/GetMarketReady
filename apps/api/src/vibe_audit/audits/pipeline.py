@@ -47,6 +47,7 @@ from vibe_audit.contracts import (
     Finding,
     Observation,
 )
+from vibe_audit.core.crypto import DecryptionError
 from vibe_audit.core.errors import AppError
 from vibe_audit.core.settings import Settings, get_settings
 from vibe_audit.improvements import outcomes
@@ -381,6 +382,11 @@ class Pipeline:
                 notes.append(f"{label}: the file was removed before the audit read it.")
                 self.progress(f"{label} is no longer available; skipped.", level="warn")
                 continue
+            except DecryptionError:
+                log.exception("audit %s: a stored source could not be decrypted", self.audit.id)
+                notes.append(f"{label}: the stored file could not be decrypted.")
+                self.progress(f"{label} could not be decrypted; skipped.", level="warn")
+                continue
             except AppError as exc:
                 notes.append(f"{label}: {exc.message}")
                 self.progress(f"{label} was skipped: {exc.message}", level="warn")
@@ -450,8 +456,8 @@ class Pipeline:
         if days > 0:
             try:
                 cached = self.store.open(key)
-            except FileNotFoundError:
-                pass
+            except (FileNotFoundError, DecryptionError):
+                pass  # download it again
             else:
                 self.progress(
                     f"Using the copy of {entry['label']} downloaded for an earlier audit of "

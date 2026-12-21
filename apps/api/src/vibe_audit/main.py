@@ -7,6 +7,7 @@ from vibe_audit.audits.routes import router as audits
 from vibe_audit.builder.routes import router as builder
 from vibe_audit.capabilities.registry import router as capabilities
 from vibe_audit.core import registry  # noqa: F401  (loads every model)
+from vibe_audit.core.crypto import get_key_ring
 from vibe_audit.core.errors import install_error_handlers
 from vibe_audit.core.http import BodyLimit, OriginCheck, SecurityHeaders
 from vibe_audit.core.settings import MB, get_settings
@@ -17,6 +18,7 @@ from vibe_audit.improvements.routes import router as improvements
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    get_key_ring()  # a malformed key stops the server here, not at the first upload
     docs = settings.environment != "production"
     app = FastAPI(
         title="Vibe Audit AI API",

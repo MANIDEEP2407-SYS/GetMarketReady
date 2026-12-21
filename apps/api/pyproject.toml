@@ -18,6 +18,9 @@ dependencies = [
   "email-validator>=2.4",
   "anthropic>=2.23,<3",
   "playwright>=1.66,<1.67",
+  "cryptography>=51,<52",
+  "boto3>=1.45,<2",
+  "segno>=1.6,<2",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +29,7 @@ dev = [
   "pytest-xdist>=3.9",
   "ruff>=0.17",
   "pixeltable-pgserver>=0.7.2",
+  "moto[s3]>=5.2",
 ]
 
 [build-system]

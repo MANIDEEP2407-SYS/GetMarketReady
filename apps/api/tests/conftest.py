@@ -4,6 +4,7 @@ Each pytest-xdist worker has its own database. Tests do not clean up after thems
 registers its own users, which also exercises tenant isolation.
 """
 
+import base64
 import io
 import itertools
 import os
@@ -18,6 +19,7 @@ os.environ.update(
     VIBE_STORAGE_ROOT=tempfile.mkdtemp(prefix="vibe-test-objects-"),
     VIBE_ARGON2_TIME_COST="1",
     VIBE_ARGON2_MEMORY_KIB="1024",
+    VIBE_ENCRYPTION_KEYS="test:" + base64.b64encode(b"k" * 32).decode(),
 )
 
 import psycopg

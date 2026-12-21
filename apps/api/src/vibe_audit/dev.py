@@ -18,6 +18,8 @@ import watchfiles
 from alembic import command
 from alembic.config import Config
 
+from vibe_audit.core.crypto import new_key
+
 API_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -25,6 +27,18 @@ def migrate(url: str) -> None:
     config = Config(API_ROOT / "alembic.ini")
     config.attributes["url"] = url
     command.upgrade(config, "head")
+
+
+def development_key(folder: Path) -> str:
+    """One key for this machine's development data, made on first use."""
+    folder.mkdir(exist_ok=True)
+    path = folder / "encryption.key"
+    try:
+        with path.open("x", encoding="ascii") as out:
+            out.write(new_key())
+    except FileExistsError:
+        pass
+    return path.read_text(encoding="ascii").strip()
 
 
 log = logging.getLogger("vibe_audit.dev")
@@ -97,6 +111,9 @@ def main() -> None:
     # Browser tests create many accounts from one address.
     os.environ.setdefault("VIBE_REGISTRATIONS_MAX_PER_IP", "1000")
     os.environ.setdefault("VIBE_STORAGE_ROOT", str(API_ROOT / ".data" / "objects"))
+
+    if "VIBE_ENCRYPTION_KEYS" not in os.environ:
+        os.environ["VIBE_ENCRYPTION_KEYS"] = "dev:" + development_key(API_ROOT / ".data")
 
     migrate(os.environ["VIBE_DATABASE_URL"])
     try:

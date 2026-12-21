@@ -2,18 +2,30 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MB = 1024 * 1024
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="VIBE_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="VIBE_",
+        env_file=".env",
+        extra="ignore",
+        hide_input_in_errors=True,  # settings hold keys and passwords; errors must not print them
+    )
 
     environment: Literal["development", "test", "production"] = "development"
     database_url: str
+    storage_driver: Literal["local", "s3"] = "local"
     storage_root: Path = Path(".data/objects")
+    # S3 credentials come from the AWS SDK's own lookup, never from these settings.
+    s3_bucket: str | None = None
+    s3_region: str | None = None
+    s3_endpoint_url: str | None = None  # for S3-compatible services
+    # Encryption at rest: "id:base64key", newest first (core/crypto.py). Required in production.
+    encryption_keys: SecretStr | None = None
     allowed_origins: list[str] = ["http://localhost:3000"]
 
     session_days: int = 14
@@ -102,6 +114,10 @@ class Settings(BaseSettings):
             raise ValueError("production allowed_origins must all be https")
         if self.environment == "production" and self.probe_allow_loopback:
             raise ValueError("probe_allow_loopback is for local development and tests only")
+        if self.environment == "production" and not self.encryption_keys:
+            raise ValueError("production needs encryption_keys")
+        if self.storage_driver == "s3" and not self.s3_bucket:
+            raise ValueError("the s3 storage driver needs s3_bucket")
         return self
 
 
