@@ -22,6 +22,7 @@ from vibe_audit.llm.gateway import (
     Gateway,
     ModelFailed,
     ModelUnavailable,
+    QuotaExhausted,
     Task,
     get_gateway,
 )
@@ -56,6 +57,8 @@ class StepFailed(Exception):
 def _readable(exc: Exception) -> str:
     if isinstance(exc, ModelUnavailable):
         return "No language model is configured, so the builder cannot write code."
+    if isinstance(exc, QuotaExhausted):
+        return "This workspace has reached its 30-day language model limit."
     if isinstance(exc, BudgetExhausted):
         return "This project's model budget is spent."
     if isinstance(exc, ModelFailed):

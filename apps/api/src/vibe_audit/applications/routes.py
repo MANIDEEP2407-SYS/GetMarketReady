@@ -50,6 +50,7 @@ from vibe_audit.identity.access import (
 from vibe_audit.identity.service import require_verified_email
 from vibe_audit.net.guarded import Prober, make_prober
 from vibe_audit.storage.objects import ObjectStore, get_object_store
+from vibe_audit.usage import service as quotas
 
 router = APIRouter(prefix="/applications", tags=["applications"])
 
@@ -142,7 +143,10 @@ def list_applications(caller: CanView, db: Db) -> list[ApplicationSummary]:
 
 
 @router.post("", status_code=201)
-def create_application(body: ApplicationInput, caller: CanEdit, db: Db) -> ApplicationOut:
+def create_application(
+    body: ApplicationInput, caller: CanEdit, db: Db, settings: Config
+) -> ApplicationOut:
+    quotas.take_application(db, settings, caller.workspace_id)
     application = Application(workspace_id=caller.workspace_id, created_by=caller.user.id)
     _apply(application, body)
     db.add(application)
@@ -196,6 +200,8 @@ def _add_source(
     )
     if (count or 0) >= settings.max_sources_per_application:
         raise AppError(409, "too_many_sources", "This application has reached its source limit.")
+    if source.size_bytes:
+        quotas.take_storage(db, settings, caller.workspace_id, source.size_bytes)
     source.workspace_id, source.application_id = caller.workspace_id, application_id
     source.created_by = caller.user.id
     db.add(source)

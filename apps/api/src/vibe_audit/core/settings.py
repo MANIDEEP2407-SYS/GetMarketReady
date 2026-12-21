@@ -56,6 +56,15 @@ class Settings(BaseSettings):
     # when real mail is configured.
     require_verified_email: bool | None = None
 
+    # Quotas per workspace.
+    quota_members: int = 50
+    quota_applications: int = 100
+    quota_builder_projects: int = 50
+    quota_audits_per_day: int = 50
+    quota_storage_bytes: int = 2048 * MB
+    quota_model_usd_30_days: float = 100.0
+    invitations_max_per_day: int = 50
+
     max_archive_bytes: int = 50 * MB
     max_document_bytes: int = 10 * MB
     max_sources_per_application: int = 50

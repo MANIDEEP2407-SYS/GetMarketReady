@@ -10,7 +10,9 @@ function useAuthSubmit(path: string) {
   const router = useRouter();
   return async (data: FormData) => {
     await send("POST", path, Object.fromEntries(data));
-    router.push("/dashboard");
+    // Someone who came from an invitation goes back to it. It is only ever that one page.
+    const invitation = window.location.hash.match(/^#invitation=([\w-]+)$/)?.[1];
+    router.push(invitation ? `/invitation#${invitation}` : "/dashboard");
     router.refresh();
   };
 }

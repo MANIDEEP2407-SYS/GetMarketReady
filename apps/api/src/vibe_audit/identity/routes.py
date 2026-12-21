@@ -20,9 +20,10 @@ from vibe_audit.identity.access import (
     current_caller,
 )
 from vibe_audit.identity.account import send_verification
-from vibe_audit.identity.models import LoginAttempt, Membership, Role, User, Workspace
+from vibe_audit.identity.models import LoginAttempt, User
 from vibe_audit.identity.security import hash_password, verify_password
 from vibe_audit.identity.service import Email
+from vibe_audit.identity.workspaces import create_workspace
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -84,10 +85,7 @@ def register(
             409, "email_taken", "An account with this email already exists.", "email"
         ) from None
 
-    workspace = Workspace(name=f"{body.display_name}'s workspace")
-    db.add(workspace)
-    db.flush()
-    db.add(Membership(workspace_id=workspace.id, user_id=user.id, role=Role.OWNER))
+    workspace = create_workspace(db, user)
     service.start_session(db, settings, request, response, user)
     record(
         db,

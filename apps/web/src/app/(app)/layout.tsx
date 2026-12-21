@@ -1,11 +1,12 @@
 import Link from "next/link";
 
 import { Brand } from "@/components/brand";
-import { Nav, SignOut } from "@/components/nav";
-import { getMe } from "@/lib/api";
+import { Nav, SignOut, WorkspaceSwitcher } from "@/components/nav";
+import { apiGet, getMe } from "@/lib/api";
+import type { WorkspaceSummary } from "@/lib/types";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const me = await getMe();
+  const [me, workspaces] = await Promise.all([getMe(), apiGet<WorkspaceSummary[]>("/workspaces")]);
   return (
     <div className="lg:grid lg:min-h-dvh lg:grid-cols-[15rem_1fr]">
       <a
@@ -23,9 +24,14 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             </div>
           </div>
           <Nav />
+          {workspaces.length > 1 && (
+            <div className="pb-1 lg:hidden">
+              <WorkspaceSwitcher workspaces={workspaces} />
+            </div>
+          )}
           <div className="mt-auto hidden lg:block">
-            <p className="truncate px-3 text-sm">{me.workspace_name}</p>
-            <p className="truncate px-3 pb-2 text-xs text-muted">{me.email}</p>
+            <WorkspaceSwitcher workspaces={workspaces} />
+            <p className="truncate px-3 py-2 text-xs text-muted">{me.email}</p>
             <SignOut />
           </div>
         </div>

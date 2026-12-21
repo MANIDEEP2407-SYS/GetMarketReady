@@ -53,6 +53,7 @@ from vibe_audit.core.settings import Settings
 from vibe_audit.identity.access import Caller, CanEdit, CanView, Config, Db
 from vibe_audit.jobs.queue import enqueue
 from vibe_audit.storage.objects import ObjectStore, get_object_store
+from vibe_audit.usage import service as quotas
 
 router = APIRouter(tags=["audits"])
 
@@ -112,6 +113,7 @@ def begin(db: Session, caller: Caller, settings: Settings, application: Applicat
     )
     if active:
         raise AppError(409, "audit_running", "An audit of this application is already running.")
+    quotas.take_audit(db, settings, caller.workspace_id)
     snapshot = [
         {
             "source_id": str(s.id),

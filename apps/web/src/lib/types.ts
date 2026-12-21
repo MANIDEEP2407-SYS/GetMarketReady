@@ -1,6 +1,8 @@
 // Mirrors the response models in apps/api.
 
-export type Permission = "view" | "edit" | "authorize_testing" | "delete";
+export type Permission = "view" | "edit" | "authorize_testing" | "delete" | "manage_members";
+
+export type Role = "owner" | "admin" | "member" | "viewer";
 
 export type Me = {
   id: string;
@@ -8,9 +10,25 @@ export type Me = {
   display_name: string;
   workspace_id: string;
   workspace_name: string;
-  role: string;
+  role: Role;
   permissions: Permission[];
   must_verify_email: boolean;
+};
+
+export type WorkspaceSummary = { id: string; name: string; role: Role; current: boolean };
+
+type Limit = { used: number; limit: number };
+
+export type Workspace = {
+  id: string;
+  name: string;
+  role: Role;
+  members: { user_id: string; email: string; display_name: string; role: Role; joined_at: string }[];
+  invitations: { id: string; email: string; role: Role; expires_at: string }[];
+  usage: Record<
+    "applications" | "builder_projects" | "audits_today" | "storage_bytes" | "members" | "model_usd_30_days",
+    Limit
+  >;
 };
 
 export type Account = {

@@ -41,6 +41,18 @@ export function describeEvent({ action, detail }: ActivityEvent): string {
       return "Replaced the recovery codes";
     case "session.failed":
       return "Failed sign-in attempt";
+    case "workspace.renamed":
+      return `Renamed the workspace to ${detail.name}`;
+    case "member.invited":
+      return `Invited ${detail.email} as ${detail.role}`;
+    case "member.invitation_revoked":
+      return `Withdrew the invitation to ${detail.email}`;
+    case "member.joined":
+      return `Joined the workspace as ${detail.role}`;
+    case "member.role_changed":
+      return `Changed a member from ${detail.before} to ${detail.after}`;
+    case "member.removed":
+      return `${detail.email} left or was removed from the workspace`;
     case "application.created":
       return `Created ${detail.name}`;
     case "application.updated":

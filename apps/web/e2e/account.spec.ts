@@ -1,32 +1,8 @@
 import { createHmac } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { accessibilityViolations, PASSWORD, signUp } from "./helpers";
-
-// The development server writes mail here instead of sending it (vibe_audit/dev.py).
-const MAIL = process.env.VIBE_MAIL_FOLDER ?? join(__dirname, "../../api/.data/mail");
-
-/** The newest emailed link to one page, waiting for the message to be written. */
-async function emailedLink(to: string, page: string): Promise<string> {
-  let found = "";
-  await expect
-    .poll(() => {
-      const newest = readdirSync(MAIL)
-        .map((name) => join(MAIL, name))
-        .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-        .slice(0, 200)
-        // Undo quoted-printable: soft line breaks and "=3D".
-        .map((path) => readFileSync(path, "utf8").replace(/=\r?\n/g, "").replace(/=3D/g, "="))
-        .find((text) => text.includes(`To: ${to}`) && text.includes(`/${page}#`));
-      found = newest?.match(new RegExp(`/${page}#\\S+`))?.[0] ?? "";
-      return found;
-    })
-    .not.toBe("");
-  return found;
-}
+import { accessibilityViolations, emailedLink, PASSWORD, signUp } from "./helpers";
 
 function code(secret: string, step: number): string {
   const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");

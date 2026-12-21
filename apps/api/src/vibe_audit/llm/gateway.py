@@ -21,6 +21,7 @@ from vibe_audit.analysis.redact import redact
 from vibe_audit.audits.models import ModelCall
 from vibe_audit.core.settings import Settings, get_settings
 from vibe_audit.llm import pricing
+from vibe_audit.usage import service as quotas
 
 SYSTEM = (
     "You help interpret the output of deterministic analysis tools in a software audit. "
@@ -38,6 +39,10 @@ class ModelUnavailable(Exception):
 
 class BudgetExhausted(Exception):
     pass
+
+
+class QuotaExhausted(BudgetExhausted):
+    """The workspace's limit, not the one audit's or project's budget."""
 
 
 class ModelFailed(Exception):
@@ -123,9 +128,11 @@ class Gateway:
         user = build_user_message(task)
         # Roughly three characters per token for code-like text; overestimating is the safe side.
         estimated_input = (len(task.system) + len(user)) // 3 + 50
-        projected = spent(db, audit_id, project_id) + pricing.worst_case(
-            model, estimated_input, task.max_output_tokens
-        )
+        next_call = pricing.worst_case(model, estimated_input, task.max_output_tokens)
+        quota = Decimal(str(self.settings.quota_model_usd_30_days))
+        if quotas.model_usd(db, workspace_id) + next_call > quota:
+            raise QuotaExhausted(f"the workspace's 30-day limit of ${quota} would be exceeded")
+        projected = spent(db, audit_id, project_id) + next_call
         if projected > budget_usd:
             owner = "audit" if audit_id else "project"
             raise BudgetExhausted(f"the {owner}'s model budget of ${budget_usd} would be exceeded")
@@ -159,6 +166,7 @@ class Gateway:
         call.model = reply.model
         call.input_tokens, call.output_tokens = reply.input_tokens, reply.output_tokens
         call.cost_usd = pricing.cost(reply.model, reply.input_tokens, reply.output_tokens)
+        quotas.add_model_cost(db, workspace_id, call.cost_usd)
         if reply.refused or reply.text is None:
             call.status = "refused"
             db.commit()

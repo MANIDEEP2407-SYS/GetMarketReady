@@ -14,6 +14,7 @@ from vibe_audit.core.settings import MB, get_settings
 from vibe_audit.identity.access import Db
 from vibe_audit.identity.account import router as account
 from vibe_audit.identity.routes import router as auth
+from vibe_audit.identity.workspaces import router as workspaces
 from vibe_audit.improvements.routes import router as improvements
 
 
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     for router in (
         auth,
         account,
+        workspaces,
         applications,
         audits,
         builder,

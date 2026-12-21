@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
@@ -14,6 +16,28 @@ export async function signUp(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL("/dashboard");
   return email;
+}
+
+// The development server writes mail here instead of sending it (vibe_audit/dev.py).
+const MAIL = process.env.VIBE_MAIL_FOLDER ?? join(__dirname, "../../api/.data/mail");
+
+/** The newest emailed link to one page, waiting for the message to be written. */
+export async function emailedLink(to: string, page: string): Promise<string> {
+  let found = "";
+  await expect
+    .poll(() => {
+      const newest = readdirSync(MAIL)
+        .map((name) => join(MAIL, name))
+        .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+        .slice(0, 200)
+        // Undo quoted-printable: soft line breaks and "=3D".
+        .map((path) => readFileSync(path, "utf8").replace(/=\r?\n/g, "").replace(/=3D/g, "="))
+        .find((text) => text.includes(`To: ${to}`) && text.includes(`/${page}#`));
+      found = newest?.match(new RegExp(`/${page}#\\S+`))?.[0] ?? "";
+      return found;
+    })
+    .not.toBe("");
+  return found;
 }
 
 export async function createApplication(page: Page, name = "Corner Shop") {

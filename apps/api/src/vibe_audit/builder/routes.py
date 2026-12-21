@@ -40,6 +40,7 @@ from vibe_audit.identity.access import Caller, CanEdit, CanView, Config, Db
 from vibe_audit.jobs.queue import enqueue
 from vibe_audit.llm.gateway import spent
 from vibe_audit.storage.objects import ObjectStore, get_object_store
+from vibe_audit.usage import service as quotas
 
 router = APIRouter(prefix="/builder", tags=["builder"])
 Store = Annotated[ObjectStore, Depends(get_object_store)]
@@ -150,6 +151,7 @@ def list_projects(caller: CanView, db: Db) -> list[ProjectSummary]:
 
 @router.post("/projects", status_code=201)
 def create_project(body: ProjectInput, caller: CanEdit, db: Db, settings: Config) -> ProjectOut:
+    quotas.take_builder_project(db, settings, caller.workspace_id)
     project = BuilderProject(
         workspace_id=caller.workspace_id,
         name=body.name,
