@@ -27,6 +27,19 @@ A result that breaks one of these is rejected at validation.
 6. Classifying a feature as redundant, unnecessary or harmful requires a rationale, and needs user confirmation whenever certainty is below 0.8.
 7. Every evidence ID referenced exists in the same result.
 8. A score without a value needs a reason, and a score with a value needs coverage above zero.
+9. A finding that cites any `model_inference` evidence cannot be `verified` (M5).
+
+## The Chief agent's contract (M6)
+
+`ChiefResult` holds the findings it may refer to (with their standing before reconciliation), the evidence that exists, its reconciliations, the dimension scores, readiness and the summary sentences. It is rejected when:
+
+- a reconciliation, deduction or summary sentence refers to an unknown finding or evidence;
+- a contradiction cites neither evidence nor a related finding;
+- a reconciliation ranks a finding above its previous standing (verified > hypothesis > disputed > refuted); the database enforces the same rule;
+- a deduction rests on a finding that is not `verified`;
+- a summary sentence cites no finding, or a withheld readiness has no reason.
+
+See [ADR 0008](adr/0008-reconciliation-scoring-and-reports.md).
 
 ## Per-agent contract
 

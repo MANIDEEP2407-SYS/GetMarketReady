@@ -23,6 +23,7 @@ from vibe_audit.analysis import network, sources
 from vibe_audit.analysis.browser import Runner
 from vibe_audit.analysis.profile import build_profile
 from vibe_audit.analysis.rules import RULES
+from vibe_audit.audits.chief import ChiefAgent
 from vibe_audit.audits.functional import FunctionalAgent
 from vibe_audit.audits.models import (
     ACTIVE_STATES,
@@ -64,7 +65,7 @@ from vibe_audit.storage.objects import ObjectStore, get_object_store
 log = logging.getLogger(__name__)
 
 JOB_KIND = "audit.run"
-CONFIG_VERSION = "m5.0"
+CONFIG_VERSION = "m6.0"
 READER = "vibe-audit/source-reader"
 CACHE_PREFIX = "repository-cache"
 
@@ -271,20 +272,57 @@ class Pipeline:
         self.db.commit()
 
         self.checkpoint("security")
-        SecurityAgent(self).execute(code, audit.snapshot)
+        self._isolated("Security", lambda: SecurityAgent(self).execute(code, audit.snapshot))
 
         self.checkpoint("functional")
-        FunctionalAgent(self).execute(audit.snapshot, audit.inputs or {})
+        self._isolated(
+            "Functional", lambda: FunctionalAgent(self).execute(audit.snapshot, audit.inputs or {})
+        )
 
         self.checkpoint("product")
-        ProductAgent(self).execute(audit.snapshot, audit.inputs or {})
+        self._isolated(
+            "Product", lambda: ProductAgent(self).execute(audit.snapshot, audit.inputs or {})
+        )
+
+        self.checkpoint("reconciling")
+        ChiefAgent(self).execute()
 
         self.checkpoint("reporting")
         self.progress(
-            "Audit complete. The Network, Security, Functional and Product agents ran; nothing is "
-            "scored yet.",
+            "Audit complete. Four agents ran, and the Chief agent reconciled and scored their "
+            "results."
         )
         self.finish("complete")
+
+    def _isolated(self, name: str, work: Callable[[], None]) -> None:
+        """One agent failing does not fail the audit: its run is marked failed, its dimension
+        is not scored, and the other agents carry on. Cancellation and time limits still stop
+        everything."""
+        started = len(self.runs)
+        try:
+            work()
+        except (Cancelled, OutOfTime, RetryableError):
+            raise
+        except Exception:
+            self.db.rollback()
+            log.exception("audit %s: the %s agent failed", self.audit_id, name)
+            for run in self.runs[started:]:
+                if run.state == "running":
+                    run.state, run.finished_at = "failed", _now()
+                    run.coverage = [
+                        {
+                            "check": f"{name} agent",
+                            "performed": False,
+                            "reason": "It stopped with an internal error; its results were "
+                            "discarded.",
+                        }
+                    ]
+            self.db.commit()
+            self.progress(
+                f"The {name} agent stopped with an internal error. Its results were discarded "
+                "and its dimension is not scored; the other agents carry on.",
+                level="error",
+            )
 
     def model_budget(self) -> Decimal:
         """What is left of this audit's model budget is checked by the gateway; this is the cap."""

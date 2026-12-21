@@ -103,7 +103,9 @@ def test_every_application_route_is_covered(app):
     assert actual == listed
 
 
-def audit_requests(audit_id, evidence_id, name="trace", feature_id="{feature_id}"):
+def audit_requests(
+    audit_id, evidence_id, name="trace", feature_id="{feature_id}", other_id="{other_id}"
+):
     """Every route that takes an audit ID."""
     base = f"/audits/{audit_id}"
     return {
@@ -127,6 +129,10 @@ def audit_requests(audit_id, evidence_id, name="trace", feature_id="{feature_id}
             Permission.EDIT,
         ),
         "requirements": ("GET", f"{base}/requirements", {}, Permission.VIEW),
+        "report": ("GET", f"{base}/report", {}, Permission.VIEW),
+        "report pdf": ("GET", f"{base}/report.pdf", {}, Permission.VIEW),
+        # Comparing an audit with itself is refused (409), which still proves access.
+        "compare": ("GET", f"{base}/compare/{other_id}", {}, Permission.VIEW),
         "cancel": ("POST", f"{base}/cancel", {}, Permission.EDIT),
     }
 
@@ -163,7 +169,7 @@ def audit_target(user, run_audit, db):
     )
     db.add(feature)
     db.commit()
-    return audit_id, audit_requests(audit_id, evidence_id, feature_id=feature.id)
+    return audit_id, audit_requests(audit_id, evidence_id, feature_id=feature.id, other_id=audit_id)
 
 
 def test_every_audit_route_is_covered(app):

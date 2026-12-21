@@ -96,6 +96,23 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         "judgement waits for your decision",
         5,
     ),
+    (
+        "chief",
+        "audit",
+        "Chief Intelligence Agent",
+        "Compares findings across agents, runs one read-only follow-up when they disagree and "
+        "marks unsettled ones disputed; scores each dimension with versioned rules, withholding "
+        "scores without enough coverage; caps readiness when a serious finding is confirmed",
+        6,
+    ),
+    (
+        "report",
+        "platform",
+        "Reports and version comparison",
+        "Prioritised report as a page, JSON and PDF, where every statement resolves to findings "
+        "and evidence; compares two audits of one application only where both looked",
+        6,
+    ),
 ]
 
 PLANNED: list[tuple[str, Area, str, str, int]] = [
@@ -121,16 +138,15 @@ PLANNED: list[tuple[str, Area, str, str, int]] = [
         "Captured traffic and passive TLS, header and CORS probes of the live site",
         3,
     ),
-    (
-        "chief",
-        "audit",
-        "Chief Intelligence Agent",
-        "Reconciles findings, scores readiness and writes the report",
-        6,
-    ),
     ("local_agent", "audit", "Local testing agent", "Audits an app running on your machine", 4),
     ("git.app", "git", "GitHub App", "Private repositories, history and feature mapping", 2),
-    ("git.review", "git", "Pull request review", "Targeted audits and version comparison", 6),
+    (
+        "git.review",
+        "git",
+        "Pull request review",
+        "Targeted audits of pull requests against their base branch; needs the GitHub App",
+        6,
+    ),
     ("git.fix", "git", "Fix pull requests", "Approved fixes with verification evidence", 8),
     ("git.ci", "git", "CI rules", "A GitHub Action that can block on verified findings", 9),
     (

@@ -67,12 +67,14 @@ vibe_audit/
   audits/functional.py, targets.py  Functional agent; shared live-host gate  M4
   analysis/      + page measurement (axe-core vendored), product rules        M5
   audits/product.py, results.py  Product agent; requirement results          M5
+  audits/chief.py, scoring.py    Chief agent: reconciliation, scores, summary M6
+  audits/report.py, comparison.py  report JSON/HTML/PDF and its checker;
+                                 comparison of two audits                    M6
   --- planned ---
-  orchestration/ Chief Intelligence Agent across several agents  M6 (M2 runs one agent from audits/)
+  orchestration/ planning and parallel agents (they run one after another today)
   agents/        (the Security, Functional and Product agents live in audits/ for now)
   tools/         tool execution layer, sandbox client            needs a container runtime
-  scm/           Git Intelligence Engine: GitHub App, webhooks   G1 not yet built; M6, M8
-  scoring/ reports/                                              M6
+  scm/           Git Intelligence Engine: GitHub App, webhooks   G1 not yet built; G2 PR review, M8
   builder/                                                       M7
 ```
 

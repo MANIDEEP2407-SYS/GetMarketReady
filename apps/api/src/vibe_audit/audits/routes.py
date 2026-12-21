@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from vibe_audit.activity.service import record
 from vibe_audit.applications.models import Application, SourceKind
-from vibe_audit.audits import pipeline
+from vibe_audit.audits import comparison, pipeline, report
 from vibe_audit.audits.models import (
     ACTIVE_STATES,
     AgentRun,
@@ -22,6 +23,7 @@ from vibe_audit.audits.models import (
     EvidenceRecord,
     FeatureAssessmentRecord,
     FindingEvidence,
+    FindingReconciliation,
     FindingRecord,
     ModelCall,
     PageMeasurementRecord,
@@ -254,6 +256,7 @@ def get_audit(audit_id: UUID, caller: CanView, db: Db) -> AuditDetail:
         runs=[AgentRunOut.model_validate(r) for r in runs],
         progress=[ProgressOut.model_validate(p) for p in progress],
         counts=counts,
+        scores=audit.scores,
     )
 
 
@@ -310,8 +313,32 @@ def get_findings(audit_id: UUID, caller: CanView, db: Db) -> list[FindingOut]:
     by_finding: dict[UUID, list[EvidenceOut]] = {}
     for finding_id, evidence in links:
         by_finding.setdefault(finding_id, []).append(EvidenceOut.model_validate(evidence))
+    reconciled = {
+        r.finding_id: r
+        for r in db.scalars(
+            select(FindingReconciliation).where(FindingReconciliation.audit_id == audit.id)
+        )
+    }
+
+    def reconciliation(finding_id: UUID) -> dict | None:
+        r = reconciled.get(finding_id)
+        if r is None:
+            return None
+        return {
+            "relation": r.relation,
+            "previous": r.previous,
+            "note": r.note,
+            "related_finding_id": str(r.related_finding_id) if r.related_finding_id else None,
+            "evidence_ids": r.evidence_ids,
+        }
+
     findings = [
-        FindingOut.model_validate(r).model_copy(update={"evidence": by_finding.get(r.id, [])})
+        FindingOut.model_validate(r).model_copy(
+            update={
+                "evidence": by_finding.get(r.id, []),
+                "reconciliation": reconciliation(r.id),
+            }
+        )
         for r in rows
     ]
     # Verified before hypotheses, then by severity: a hypothesis never outranks a verified issue.
@@ -449,3 +476,55 @@ def decide_feature(
     _log(db, caller, "feature.decided", audit, feature=feature.feature, decision=body.decision)
     db.commit()
     return FeatureOut.model_validate(feature)
+
+
+# --- report and comparison -------------------------------------------------------------------
+
+
+def _finished(db: Session, caller: Caller, audit_id: UUID) -> tuple[Audit, str]:
+    audit = _audit(db, caller, audit_id)
+    if audit.state != "complete":
+        raise AppError(409, "audit_not_complete", "The report is ready when the audit completes.")
+    name = db.scalar(select(Application.name).where(Application.id == audit.application_id))
+    return audit, name or ""
+
+
+@router.get("/audits/{audit_id}/report")
+def get_report(audit_id: UUID, caller: CanView, db: Db, download: bool = False) -> Response:
+    """The whole report as JSON. Every reference in it resolves (report.check)."""
+    audit, name = _finished(db, caller, audit_id)
+    document = report.build(db, audit, name)
+    body = json.dumps(document, ensure_ascii=False, indent=2).encode()
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="audit-{audit.id}.json"'
+    return Response(body, media_type="application/json", headers=headers)
+
+
+@router.get("/audits/{audit_id}/report.pdf")
+def get_report_pdf(audit_id: UUID, caller: CanView, db: Db, settings: Config) -> Response:
+    audit, name = _finished(db, caller, audit_id)
+    try:
+        document = report.to_html(report.build(db, audit, name))
+        pdf = report.to_pdf(document, settings.browser_channel)
+    except report.PdfUnavailable as exc:
+        raise AppError(503, "pdf_unavailable", str(exc)) from exc
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="audit-{audit.id}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/audits/{audit_id}/compare/{other_id}")
+def compare_audits(audit_id: UUID, other_id: UUID, caller: CanView, db: Db) -> dict:
+    audit, _ = _finished(db, caller, audit_id)
+    other = _audit(db, caller, other_id)
+    if other.application_id != audit.application_id:
+        raise AppError(409, "different_application", "Only audits of one application compare.")
+    if other.state != "complete" or other.id == audit.id:
+        raise AppError(409, "audit_not_complete", "Pick another completed audit to compare.")
+    return comparison.compare(db, audit, other)

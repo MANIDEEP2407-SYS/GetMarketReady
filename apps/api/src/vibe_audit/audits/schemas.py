@@ -64,6 +64,7 @@ class AuditDetail(AuditSummary):
     runs: list[AgentRunOut]
     progress: list[ProgressOut]
     counts: Counts
+    scores: dict[str, Any] | None = None  # set by the Chief agent when the audit completes
 
 
 class EvidenceOut(Orm):
@@ -154,6 +155,8 @@ class FindingOut(Orm):
     component_id: UUID | None
     subject: str | None
     evidence: list[EvidenceOut] = []
+    # Set when the Chief agent compared this finding with other evidence.
+    reconciliation: dict[str, Any] | None = None
 
     @computed_field
     @property

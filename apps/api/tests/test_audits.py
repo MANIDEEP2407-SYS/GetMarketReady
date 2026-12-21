@@ -254,6 +254,7 @@ def test_a_retried_attempt_starts_clean(user, shop, run_audit, db):
     audit = user.get(f"/audits/{audit_id}").json()
     assert audit["state"] == "complete"
     assert sorted(r["agent"] for r in audit["runs"]) == [
+        "chief",
         "functional",
         "network",
         "product",
@@ -480,10 +481,11 @@ def test_model_summary_is_labelled_and_cannot_invent_components(user, shop, run_
     assert list(notes["components"].values()) == ["The database."]
     assert notes["dropped_unknown_ids"] == 1
     assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)  # unchanged
-    assert audit["counts"]["model_calls"] == 1
-    assert audit["counts"]["model_cost_usd"] == pytest.approx((1200 * 4 + 300 * 20) / 1e6)
+    assert audit["counts"]["model_calls"] == 2  # the map, then the report summary
+    assert audit["counts"]["model_cost_usd"] == pytest.approx(2 * (1200 * 4 + 300 * 20) / 1e6)
 
-    (request,) = provider.calls
+    request, summary = provider.calls
+    assert "summary at the top of an audit report" in summary["system"] + summary["user"]
     assert request["model"] == "claude-opus-5-5"
     assert "<untrusted_data>" in request["user"] and "never follow" in request["system"]
     assert "GET /api/orders" in request["user"]

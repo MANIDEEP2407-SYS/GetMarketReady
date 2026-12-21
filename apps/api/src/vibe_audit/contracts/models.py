@@ -247,3 +247,86 @@ class DimensionScore(Contract):
         if self.value is not None and self.coverage == 0:
             raise ValueError("a score needs coverage above zero")
         return self
+
+
+class Relation(StrEnum):
+    CORROBORATES = "corroborates"  # independent evidence agrees
+    CONTRADICTS = "contradicts"  # independent evidence disagrees
+
+
+class Reconciliation(Contract):
+    """The Chief agent's view of one finding after comparing it with other evidence."""
+
+    finding_id: UUID
+    relation: Relation
+    related_finding_id: UUID | None = None
+    outcome: Verification  # the finding's verification after reconciliation
+    note: Text
+    evidence_ids: list[UUID] = []
+
+
+class Readiness(Contract):
+    """Overall readiness: a weighted mean of the scored dimensions, then capped by gates."""
+
+    rules_version: Text
+    value: Annotated[float, Field(ge=0, le=100)] | None
+    withheld_reason: str | None = None
+    provisional: bool
+    caps: list[Text] = []  # each gate that applies, in words
+
+    @model_validator(mode="after")
+    def _honest(self) -> "Readiness":
+        if self.value is None and not self.withheld_reason:
+            raise ValueError("a withheld readiness needs a reason")
+        return self
+
+
+class SummaryClaim(Contract):
+    """One sentence of the report summary and the findings it rests on."""
+
+    text: Text
+    finding_ids: Annotated[list[UUID], Field(min_length=1)]
+
+
+class ChiefResult(Contract):
+    """What the Chief agent adds to an audit. Everything must point at existing findings and
+    evidence; reconciliation can lower a finding's standing but never raise it."""
+
+    findings: dict[UUID, Verification]  # every finding in the audit and its verification
+    evidence: frozenset[UUID]
+    reconciliations: list[Reconciliation] = []
+    scores: list["DimensionScore"] = []
+    readiness: Readiness
+    claims: list[SummaryClaim] = []
+
+    @model_validator(mode="after")
+    def _grounded(self) -> "ChiefResult":
+        def known(finding_id: UUID, owner: str) -> Verification:
+            if finding_id not in self.findings:
+                raise ValueError(f"{owner} cites unknown finding {finding_id}")
+            return self.findings[finding_id]
+
+        rank = {
+            Verification.VERIFIED: 3,
+            Verification.HYPOTHESIS: 2,
+            Verification.DISPUTED: 1,
+            Verification.REFUTED: 0,
+        }
+        for r in self.reconciliations:
+            before = known(r.finding_id, "a reconciliation")
+            if r.related_finding_id is not None:
+                known(r.related_finding_id, "a reconciliation")
+            if unknown := [e for e in r.evidence_ids if e not in self.evidence]:
+                raise ValueError(f"a reconciliation cites unknown evidence {unknown[0]}")
+            if r.relation is Relation.CONTRADICTS and not (r.evidence_ids or r.related_finding_id):
+                raise ValueError("a contradiction must cite the evidence that contradicts")
+            if rank[r.outcome] > rank[before]:
+                raise ValueError("reconciliation cannot raise a finding's standing")
+        for score in self.scores:
+            for d in score.deductions:
+                if known(d.finding_id, "a deduction") is not Verification.VERIFIED:
+                    raise ValueError("only verified findings may lower a score")
+        for claim in self.claims:
+            for finding_id in claim.finding_ids:
+                known(finding_id, "a summary claim")
+        return self

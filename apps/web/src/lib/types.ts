@@ -168,6 +168,95 @@ export type AuditDetail = AuditSummary & {
   runs: AgentRun[];
   progress: ProgressEntry[];
   counts: { components: number; connections: number; findings: number; model_calls: number; model_cost_usd: number };
+  scores: Scores | null;
+};
+
+export type Deduction = { finding_id: string; points: number; reason: string };
+
+export type DimensionScore = {
+  dimension: "network" | "security" | "functional" | "product";
+  rules_version: string;
+  coverage: number;
+  value: number | null;
+  withheld_reason: string | null;
+  deductions: Deduction[];
+};
+
+export type Readiness = {
+  rules_version: string;
+  value: number | null;
+  withheld_reason: string | null;
+  provisional: boolean;
+  caps: string[];
+};
+
+export type Scores = { rules_version: string; readiness: Readiness; dimensions: DimensionScore[] };
+
+export type Reconciliation = {
+  relation: "corroborates" | "contradicts";
+  previous: Finding["verification"];
+  note: string;
+  related_finding_id: string | null;
+  evidence_ids: string[];
+};
+
+export type Priority = {
+  impact: number;
+  likelihood: number;
+  confidence: number;
+  effort: "small" | "medium" | "large";
+  value: number;
+};
+
+export type ReportFinding = Omit<Finding, "evidence" | "component_id" | "observation"> & {
+  priority: Priority;
+  evidence_ids: string[];
+};
+
+export type ReportEvidence = Omit<Evidence, "id" | "files">;
+
+export type Report = {
+  format: string;
+  generated_at: string;
+  audit: {
+    id: string;
+    application_id: string;
+    application_name: string;
+    state: string;
+    created_at: string;
+    finished_at: string | null;
+    config_version: string;
+  };
+  rules_version: string | null;
+  readiness: Readiness | null;
+  dimensions: DimensionScore[];
+  summary: { text: string; finding_ids: string[] }[];
+  findings: ReportFinding[];
+  evidence: Record<string, ReportEvidence>;
+  requirements: { text: string; kind: string; status: TestStatus; reason: string | null }[];
+  coverage: { agent: string; state: string; items: CoverageItem[] }[];
+};
+
+export type BriefFinding = Pick<Finding, "id" | "agent" | "rule" | "title" | "severity" | "verification" | "subject">;
+
+export type Comparison = {
+  before: { id: string; created_at: string };
+  after: { id: string; created_at: string };
+  same_rules_version: boolean;
+  readiness: { before: number | null; after: number | null; change: number | null };
+  dimensions: { dimension: string; before: number | null; after: number | null; change: number | null }[];
+  new: BriefFinding[];
+  resolved: BriefFinding[];
+  unchanged: number;
+  coverage_changes: {
+    agent: string;
+    only_before: string[];
+    only_after: string[];
+    ran_before: boolean;
+    ran_after: boolean;
+    findings_only_before: BriefFinding[];
+    findings_only_after: BriefFinding[];
+  }[];
 };
 
 export type Location = { source: string; path: string; line: number; excerpt: string };
@@ -265,6 +354,8 @@ export type Finding = {
   evidence: Evidence[];
   /** What the finding rests on. A model's opinion is always shown as one. */
   basis: "measured" | "read_from_source" | "model_opinion";
+  /** Set when the Chief agent compared this finding with other evidence. */
+  reconciliation?: Reconciliation | null;
 };
 
 export type PageTiming = {

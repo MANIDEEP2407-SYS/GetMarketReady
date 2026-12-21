@@ -1,9 +1,8 @@
 import { randomBytes } from "node:crypto";
 
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-import { createApplication, signUp, zip } from "./helpers";
+import { accessibilityViolations, createApplication, signUp, zip } from "./helpers";
 
 test("submit a URL, authorize testing, then remove the URL", async ({ page }) => {
   await signUp(page);
@@ -32,10 +31,7 @@ test("submit a URL, authorize testing, then remove the URL", async ({ page }) =>
   await expect(page.getByText("https://shop.example.com/.well-known/vibe-audit.txt")).toBeVisible();
   await expect(page.locator("pre code")).toHaveText(/^vibe-audit-verification=[0-9a-f]{32}$/);
   await expect(page.getByRole("button", { name: "Check now" })).toBeVisible();
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+  expect.soft(await accessibilityViolations(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Remove shop.example.com" }).click();
   await page.getByRole("button", { name: "Remove source" }).click();
@@ -118,10 +114,7 @@ test("write a journey for a requirement", async ({ page }) => {
     "Done",
   );
 
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+  expect.soft(await accessibilityViolations(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Delete Check out a basket" }).click();
   await page.getByRole("button", { name: "Delete journey" }).click();

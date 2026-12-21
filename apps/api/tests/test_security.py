@@ -460,5 +460,11 @@ def test_the_contract_stops_security_findings_backed_only_by_inference(
     app_id = uploaded(user, VULNERABLE)
     audit_id = start(user, app_id)
     run_audit(audit_id, osv=fake_osv(ADVISORIES))
-    assert user.get(f"/audits/{audit_id}").json()["state"] == "failed"
+    # The refusal discards the Security agent's results; the other agents still report, and
+    # the security dimension is not scored.
+    audit = user.get(f"/audits/{audit_id}").json()
+    assert audit["state"] == "complete"
+    assert next(r for r in audit["runs"] if r["agent"] == "security")["state"] == "failed"
     assert security_findings(user, audit_id) == []
+    security = next(d for d in audit["scores"]["dimensions"] if d["dimension"] == "security")
+    assert security["value"] is None and "ended as failed" in security["withheld_reason"]

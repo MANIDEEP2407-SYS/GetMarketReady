@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { EvidenceDetails } from "@/components/evidence";
-import { Badge, PageHeader, Panel } from "@/components/ui";
+import { Badge, ButtonLink, PageHeader, Panel } from "@/components/ui";
 import { apiGet, getCapabilities, getMe } from "@/lib/api";
 import { formatDateTime, plural } from "@/lib/format";
 import { basisLabel, edgeKindLabel, severityTone, verificationLabel } from "@/lib/labels";
@@ -21,6 +21,7 @@ import { ArchitectureMapView } from "./architecture-map";
 import { FunctionalResults } from "./functional-results";
 import { AuditLive } from "./live";
 import { ProductResults } from "./product-results";
+import { ReadinessPanel } from "./scores";
 
 const load = (id: string) => apiGet<AuditDetail>(`/audits/${encodeURIComponent(id)}`);
 
@@ -60,9 +61,15 @@ const agentInfo = {
     summary:
       "Measured accessibility rules, load timing and phone layout on authorized, verified hosts, plus a language model's heuristic review and feature judgements, labelled as opinions.",
   },
+  chief: {
+    name: "Chief",
+    short: "Chief",
+    summary:
+      "Compares the other agents' findings, runs one read-only follow-up where they disagree, marks unsettled findings disputed, and scores each dimension with versioned rules.",
+  },
 } as const;
 
-const AGENTS = ["network", "security", "functional", "product"] as const;
+const AGENTS = ["network", "security", "functional", "product", "chief"] as const;
 
 export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
   const { id } = await params;
@@ -104,7 +111,7 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
 
         <Panel
           title="Agents"
-          description="This version runs four agents. A dimension that was not checked has no result, which is not the same as a clean result."
+          description="This version runs four agents, then the Chief agent reconciles and scores their results. A dimension that was not checked has no result, which is not the same as a clean result."
         >
           <ul className="grid gap-3 sm:grid-cols-2">
             {AGENTS.map((agent) => {
@@ -129,6 +136,18 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
             ))}
           </ul>
         </Panel>
+
+        {complete && audit.scores && (
+          <ReadinessPanel
+            readiness={audit.scores.readiness}
+            dimensions={audit.scores.dimensions}
+            footer={
+              <ButtonLink href={`/audits/${audit.id}/report`} variant="secondary">
+                Open the report
+              </ButtonLink>
+            }
+          />
+        )}
 
         {complete && map && findings && run && (
           <>
@@ -234,7 +253,9 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge>{agentInfo[f.agent as keyof typeof agentInfo]?.short ?? f.agent}</Badge>
                         <Badge tone={severityTone[f.severity]}>{f.severity}</Badge>
-                        <Badge tone={f.verification === "verified" ? "good" : "neutral"}>{verificationLabel[f.verification]}</Badge>
+                        <Badge tone={f.verification === "verified" ? "good" : f.verification === "disputed" ? "warn" : "neutral"}>
+                          {verificationLabel[f.verification]}
+                        </Badge>
                         <Badge tone={f.basis === "model_opinion" ? "opinion" : "neutral"}>{basisLabel[f.basis]}</Badge>
                         <span className="text-xs text-muted">
                           confidence {Math.round(f.confidence * 100)}%
@@ -249,6 +270,16 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                         </p>
                       )}
                       <p className="mt-2 text-sm">{f.description}</p>
+                      {f.reconciliation && (
+                        <p className="mt-3 rounded-md border border-line bg-raised p-3 text-sm">
+                          <span className="font-medium">
+                            {f.reconciliation.relation === "contradicts" ? "Contradicted" : "Corroborated"}
+                          </span>
+                          {f.reconciliation.previous !== f.verification &&
+                            ` (was ${verificationLabel[f.reconciliation.previous].toLowerCase()})`}
+                          : {f.reconciliation.note}
+                        </p>
+                      )}
                       <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                         <div>
                           <dt className="text-muted">Why it matters</dt>

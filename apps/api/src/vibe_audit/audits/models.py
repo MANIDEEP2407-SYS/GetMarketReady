@@ -59,6 +59,8 @@ class Audit(Base):
     # Requirements, approved journeys and the environment, pinned when the audit starts.
     inputs: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     profile: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Written by the Chief agent: rules version, readiness and per-dimension scores.
+    scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     budget: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     config_version: Mapped[str] = mapped_column(String(16))
     cancel_requested: Mapped[bool] = mapped_column(default=False)
@@ -426,3 +428,37 @@ class FeatureAssessmentRecord(Base):
     decision: Mapped[str | None] = mapped_column(String(16))
     decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FindingReconciliation(Base):
+    """What the Chief agent concluded about a finding after comparing it with other evidence."""
+
+    __tablename__ = "finding_reconciliations"
+    __table_args__ = (
+        _audit_fk("finding_reconciliations"),
+        CheckConstraint("relation in ('corroborates','contradicts')", name="relation_valid"),
+        CheckConstraint(
+            "outcome in ('verified','hypothesis','disputed','refuted')", name="outcome_valid"
+        ),
+        # Reconciliation may lower a finding's standing, never raise it.
+        CheckConstraint(
+            "array_position(ARRAY['refuted','disputed','hypothesis','verified'], outcome) <= "
+            "array_position(ARRAY['refuted','disputed','hypothesis','verified'], previous)",
+            name="never_raises",
+        ),
+        Index("ix_finding_reconciliations_audit_id", "audit_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID]
+    audit_id: Mapped[UUID]
+    agent_run_id: Mapped[UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    finding_id: Mapped[UUID] = mapped_column(ForeignKey("findings.id", ondelete="CASCADE"))
+    related_finding_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("findings.id", ondelete="CASCADE")
+    )
+    relation: Mapped[str] = mapped_column(String(16))
+    previous: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str] = mapped_column(Text)
+    evidence_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)

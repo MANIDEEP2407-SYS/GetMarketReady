@@ -135,7 +135,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
         <Panel
           title="Audits"
-          description="An audit runs four agents. Network maps endpoints, outbound calls, datastores and third parties from your source code. Security checks the code, its pinned dependencies and any authorized, verified live host. Functional opens that host in a browser and runs your journeys. Product measures its pages for accessibility, speed and phone layout. Every result links to the evidence for it."
+          description="An audit runs four agents. Network maps endpoints, outbound calls, datastores and third parties from your source code. Security checks the code, its pinned dependencies and any authorized, verified live host. Functional opens that host in a browser and runs your journeys. Product measures its pages for accessibility, speed and phone layout. Then the Chief agent checks where they disagree and scores each dimension. Every result links to the evidence for it."
           actions={
             can("edit") && (
               <StartAuditButton

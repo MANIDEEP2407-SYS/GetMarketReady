@@ -38,6 +38,8 @@ Active (payload-based) tests are not part of this version at all; they need a sa
 
 **Page measurement (M5)** uses the same gates, runner and proxy. It only loads pages, so it also runs on production. It measures the submitted page and the pages approved journeys open, at most eight per audit. The language model sees page outlines and stated features under aliases, never addresses, ids or credentials. Its opinions are stored as `model_inference` evidence and can never make a finding confirmed (ADR 0007). Feature decisions are recorded and logged. They never change the application.
 
+**Chief agent follow-ups (M6)** are at most a handful of plain GET requests per audit (the home page and up to three mapped endpoints for CORS, one per unreachable page), sent through the same gate, prober, scope check and rate limit as the Security agent's checks, and only to hosts that are authorized and verified. They are stored as evidence. Reconciliation can only lower a finding's standing, never raise it (contract and database constraint). The report PDF is printed by a browser context that is offline, has JavaScript off and aborts every request, from HTML in which every value is escaped, so a submitted name or finding text cannot load anything or run. Report and comparison routes need view permission in the audit's workspace, and only audits of one application can be compared.
+
 Never permitted, with or without authorization: denial of service, destructive payloads, data exfiltration, or testing hosts outside the recorded scope.
 
 ## Known limits

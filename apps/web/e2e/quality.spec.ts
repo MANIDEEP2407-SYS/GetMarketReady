@@ -1,14 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createApplication, signUp } from "./helpers";
+import { accessibilityViolations, createApplication, signUp } from "./helpers";
 
 async function check(page: Page, name: string) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  const summary = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`);
-  expect.soft(summary, `${name}: accessibility`).toEqual([]);
+  expect.soft(await accessibilityViolations(page), `${name}: accessibility`).toEqual([]);
 
   for (const width of [320, 768]) {
     await page.setViewportSize({ width, height: 800 });

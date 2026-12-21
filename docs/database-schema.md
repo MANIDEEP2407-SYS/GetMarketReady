@@ -72,6 +72,13 @@ erDiagram
 | `page_measurements` | One page measured by the Product agent: desktop and phone timing, layout, axe-core violations, blocked hosts | Composite FK to its audit; `status` measured or blocked; a measured page requires `evidence_id` (check constraint) from the same audit (composite FK) |
 | `feature_assessments` | A language model's judgement of one stated feature, and the person's decision | Composite FK to its audit; classification uses the contract's values; certainty between 0 and 1; a negative classification below 0.8 certainty must ask the user (check `uncertain_negative_asks`); decision keep, remove or unsure, with who and when |
 
+## Implemented in Milestone 6
+
+| Table or column | Purpose | Notable constraints |
+|---|---|---|
+| `audits.scores` | Readiness and dimension scores written by the Chief agent: rules version, value or the reason it is withheld, coverage, deductions, caps | JSON; null until the Chief agent completes. Each deduction names a confirmed finding of the same audit (enforced by the `ChiefResult` contract before saving) |
+| `finding_reconciliations` | The Chief agent's decision on one finding: corroborates or contradicts, the standing before and after, a note, the evidence and the related finding | Composite FKs to its audit, finding and run; one per finding; `outcome` can never rank above `previous` (check `never_raises`, order refuted < disputed < hypothesis < verified) |
+
 ## Planned
 
 Created in the milestone that first writes to them, so there are no empty tables implying features that do not exist.
@@ -80,10 +87,8 @@ Created in the milestone that first writes to them, so there are no empty tables
 |---|---|---|
 | `agent_tasks` | agent_run_id, kind, input, state, depends_on | M3 (when agents run in parallel) |
 | `repositories`, `commits`, `pull_requests`, `feature_files` | provider, installation_id, sha, author, changed files | G1 / M6 |
-| `feature_assessments` | requirement_id, classification, rationale, certainty | M5 |
-| `scores` | audit_id, dimension, value (nullable), coverage, rules_version, breakdown | M6 |
-| `recommendations` | finding_id, impact, likelihood, confidence, effort, priority, decision | M6 |
-| `reports` | audit_id, format, storage_key | M6 |
+| `recommendations` | finding_id, decision (accept, defer, dismiss), who and when; priority itself is computed from the finding | M8 |
+| `reports` | audit_id, format, storage_key, signature, for frozen copies shared outside the platform | later |
 | `builder_projects`, `builder_runs`, `checkpoints` | prompt, plan, diff, approval | M7 |
 | `improvement_cycles` | baseline_audit_id, followup_audit_id, finding outcomes | M8 |
 

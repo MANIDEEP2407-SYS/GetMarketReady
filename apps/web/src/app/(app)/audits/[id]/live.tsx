@@ -18,6 +18,8 @@ const STAGES = [
   ["testing", "Live checks"],
   ["functional", "Journeys"],
   ["product", "Pages"],
+  ["reconciling", "Reconciling"],
+  ["scoring", "Scoring"],
   ["reporting", "Recording"],
 ] as const;
 const ACTIVE = new Set(["queued", "running"]);

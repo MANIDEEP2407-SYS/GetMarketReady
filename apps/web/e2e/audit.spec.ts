@@ -1,7 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
-import { createApplication, signUp, zip } from "./helpers";
+import { accessibilityViolations, createApplication, signUp, zip } from "./helpers";
 
 const source = zip({
   "shop/package.json": JSON.stringify({ name: "shop-api", dependencies: { express: "4", cors: "2", pg: "8" } }, null, 2),
@@ -35,7 +34,11 @@ test("run an audit and trace a finding to its source line", async ({ page }) => 
   await expect(page).toHaveURL(/\/audits\//);
   // The worker picks the job up and the page follows it without a reload.
   await expect(page.getByRole("heading", { name: "Architecture map" })).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText("The Network, Security, Functional and Product agents ran")).toHaveCount(2);
+  await expect(page.getByText("Four agents ran, and the Chief agent reconciled and scored")).toHaveCount(2);
+  // Without a live host most checks did not run, so the dimensions that depend on one have no score.
+  const readiness = page.locator("section").filter({ has: page.getByRole("heading", { name: "Readiness" }) });
+  await expect(readiness).toContainText("Provisional");
+  await expect(readiness.getByRole("listitem").filter({ hasText: "User and product" })).toContainText("Not scored");
 
   // The map and the table say the same thing, and both lead to the line that shows it. The single
   // wrapping folder (shop/) is removed from paths.
@@ -68,15 +71,28 @@ test("run an audit and trace a finding to its source line", async ({ page }) => 
     page.getByRole("listitem").filter({ hasText: "Known vulnerabilities in exactly pinned dependencies" }),
   ).toContainText("Not checked");
 
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+  await checkPage(page);
+
+  // The report lists the same finding, with the factors of its priority, and downloads as PDF.
+  await page.getByRole("link", { name: "Open the report" }).click();
+  await expect(page.getByRole("heading", { name: /^Report: / })).toBeVisible();
+  const reported = page.getByRole("listitem").filter({ hasText: "CORS accepts any origin with credentials" });
+  await expect(reported).toContainText(/Priority [\d.]+ = impact \d+ × likelihood/);
+  await expect(page.getByText("There is no other completed audit of this application yet.")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download PDF" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^audit-.+\.pdf$/);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await checkPage(page);
+});
+
+async function checkPage(page: Page) {
+  expect.soft(await accessibilityViolations(page)).toEqual([]);
   for (const width of [320, 768]) {
     await page.setViewportSize({ width, height: 800 });
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
-    expect.soft(overflow, `sideways scrolling at ${width}px`).toBeLessThanOrEqual(0);
+    expect.soft(overflow, `sideways scrolling at ${width}px on ${page.url()}`).toBeLessThanOrEqual(0);
   }
-});
+}
