@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from vibe_audit.activity.service import record
+from vibe_audit.ci.models import CiToken
 from vibe_audit.core.errors import AppError, not_found
 from vibe_audit.core.mail import Mail, deliver, one_line
 from vibe_audit.identity.access import (
@@ -259,6 +260,16 @@ def remove_member(user_id: UUID, caller: CanView, db: Db) -> None:
         _check_rank(db, caller, member.role)
     _keep_an_owner(db, member)
     user = db.get(User, user_id)
+    # They may still have a copy of tokens they made.
+    db.execute(
+        update(CiToken)
+        .where(
+            CiToken.workspace_id == caller.workspace_id,
+            CiToken.created_by == user_id,
+            CiToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=func.now())
+    )
     db.delete(member)
     db.flush()
     left = select(Membership.role).where(Membership.user_id == user_id).limit(1)

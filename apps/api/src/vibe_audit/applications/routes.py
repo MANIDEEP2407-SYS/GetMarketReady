@@ -36,6 +36,7 @@ from vibe_audit.applications.schemas import (
     VerificationInput,
     VerificationOut,
 )
+from vibe_audit.ci.models import CiRun
 from vibe_audit.core.errors import AppError, not_found
 from vibe_audit.core.settings import Settings
 from vibe_audit.identity.access import (
@@ -182,6 +183,11 @@ def update_application(
 def delete_application(application_id: UUID, caller: CanDelete, db: Db, store: Store) -> None:
     application = _load(db, caller, application_id, lock=True)
     keys = [s.storage_key for s in application.sources if s.storage_key]
+    keys += db.scalars(
+        select(CiRun.storage_key).where(
+            CiRun.application_id == application.id, CiRun.storage_key.is_not(None)
+        )
+    )
     _log(db, caller, "application.deleted", application.id, name=application.name)
     db.delete(application)
     db.commit()

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from vibe_audit.applications.models import Application, Source
 from vibe_audit.builder.models import BuilderCheckpoint, BuilderProject
+from vibe_audit.ci.models import CiRun
 from vibe_audit.core.errors import AppError
 from vibe_audit.core.settings import Settings
 from vibe_audit.identity.models import Workspace
@@ -48,7 +49,7 @@ def storage_bytes(db: Session, workspace_id: UUID) -> int:
             )
             or 0
         )
-        for model in (Source, BuilderCheckpoint)
+        for model in (Source, BuilderCheckpoint, CiRun)
     )
 
 

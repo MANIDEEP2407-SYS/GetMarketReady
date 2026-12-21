@@ -146,7 +146,7 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                 <ButtonLink href={`/audits/${audit.id}/report`} variant="secondary">
                   Open the report
                 </ButtonLink>
-                {me.permissions.includes("edit") && (
+                {me.permissions.includes("edit") && audit.trigger !== "ci" && (
                   <ButtonLink href={`/audits/${audit.id}/improve`} variant="secondary">
                     Choose findings to fix
                   </ButtonLink>

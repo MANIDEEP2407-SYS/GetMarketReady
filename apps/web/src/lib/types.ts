@@ -31,6 +31,18 @@ export type Workspace = {
   >;
 };
 
+export type CiOverview = {
+  tokens: { id: string; name: string; created_at: string; expires_at: string; last_used_at: string | null }[];
+  runs: {
+    audit_id: string;
+    state: AuditSummary["state"];
+    branch: string;
+    base_branch: string | null;
+    commit_sha: string;
+    created_at: string;
+  }[];
+};
+
 export type Account = {
   email: string;
   email_verified: boolean;
@@ -196,7 +208,7 @@ export type SourceProfile = {
 
 export type AuditDetail = AuditSummary & {
   application_name: string;
-  snapshot: { source_id: string; kind: SourceKind; label: string; sha256: string | null; commit_sha: string | null }[];
+  snapshot: { source_id: string | null; kind: SourceKind; label: string; sha256: string | null; commit_sha: string | null }[];
   profile: { sources: SourceProfile[] } | null;
   budget: { max_seconds?: number; model_usd?: number };
   config_version: string;

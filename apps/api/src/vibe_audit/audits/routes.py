@@ -1,7 +1,7 @@
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -106,14 +106,6 @@ def begin(db: Session, caller: Caller, settings: Settings, application: Applicat
     """Pin the application as it is now and queue an audit of it. The caller commits."""
     if not application.sources:
         raise AppError(422, "no_sources", "Add a URL, repository or archive first.")
-    active = db.scalar(
-        select(Audit.id).where(
-            Audit.application_id == application.id, Audit.state.in_(ACTIVE_STATES)
-        )
-    )
-    if active:
-        raise AppError(409, "audit_running", "An audit of this application is already running.")
-    quotas.take_audit(db, settings, caller.workspace_id)
     snapshot = [
         {
             "source_id": str(s.id),
@@ -127,6 +119,36 @@ def begin(db: Session, caller: Caller, settings: Settings, application: Applicat
         }
         for s in application.sources
     ]
+    audit = queue(
+        db, settings, application, snapshot, trigger="manual", requested_by=caller.user.id
+    )
+    _log(db, caller, "audit.started", audit)
+    return audit
+
+
+def refuse_if_running(db: Session, application: Application) -> None:
+    active = db.scalar(
+        select(Audit.id).where(
+            Audit.application_id == application.id, Audit.state.in_(ACTIVE_STATES)
+        )
+    )
+    if active:
+        raise AppError(409, "audit_running", "An audit of this application is already running.")
+
+
+def queue(
+    db: Session,
+    settings: Settings,
+    application: Application,
+    snapshot: list[dict[str, Any]],
+    *,
+    trigger: str,
+    requested_by: UUID | None,
+) -> Audit:
+    """Queue an audit of the given sources with the application's requirements. The caller
+    commits."""
+    refuse_if_running(db, application)
+    quotas.take_audit(db, settings, application.workspace_id)
     inputs = {
         "environment": application.environment,
         "application": {
@@ -152,8 +174,9 @@ def begin(db: Session, caller: Caller, settings: Settings, application: Applicat
         ],
     }
     audit = Audit(
-        workspace_id=caller.workspace_id,
+        workspace_id=application.workspace_id,
         application_id=application.id,
+        trigger=trigger,
         snapshot=snapshot,
         inputs=inputs,
         budget={
@@ -163,7 +186,7 @@ def begin(db: Session, caller: Caller, settings: Settings, application: Applicat
             else 0,
         },
         config_version=pipeline.CONFIG_VERSION,
-        requested_by=caller.user.id,
+        requested_by=requested_by,
     )
     db.add(audit)
     try:
@@ -174,7 +197,6 @@ def begin(db: Session, caller: Caller, settings: Settings, application: Applicat
             409, "audit_running", "An audit of this application is already running."
         ) from None
     enqueue(db, pipeline.JOB_KIND, {"audit_id": str(audit.id)}, max_attempts=3)
-    _log(db, caller, "audit.started", audit)
     return audit
 
 

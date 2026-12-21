@@ -41,6 +41,12 @@ export function describeEvent({ action, detail }: ActivityEvent): string {
       return "Replaced the recovery codes";
     case "session.failed":
       return "Failed sign-in attempt";
+    case "ci.token_created":
+      return `Made the CI token ${detail.name}`;
+    case "ci.token_revoked":
+      return `Revoked the CI token ${detail.name}`;
+    case "ci.audit_started":
+      return `CI started an audit of ${detail.branch}`;
     case "workspace.renamed":
       return `Renamed the workspace to ${detail.name}`;
     case "member.invited":

@@ -96,7 +96,7 @@ test("write a journey for a requirement", async ({ page }) => {
   await expect(page.getByText(/No journeys yet/)).toBeVisible();
 
   await page.getByRole("button", { name: "Add a journey" }).click();
-  await page.getByLabel("Name").fill("Check out a basket");
+  await page.getByLabel("Name", { exact: true }).fill("Check out a basket");
   await page.getByLabel("Checks requirement").selectOption({ label: "Checkout" });
   const steps = page.getByLabel("Steps");
   await steps.fill('go to /checkout\nfly to the moon\nexpect text "Order confirmed"');

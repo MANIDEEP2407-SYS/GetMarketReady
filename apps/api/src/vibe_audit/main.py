@@ -6,6 +6,7 @@ from vibe_audit.applications.routes import router as applications
 from vibe_audit.audits.routes import router as audits
 from vibe_audit.builder.routes import router as builder
 from vibe_audit.capabilities.registry import router as capabilities
+from vibe_audit.ci.routes import router as ci
 from vibe_audit.core import registry  # noqa: F401  (loads every model)
 from vibe_audit.core.crypto import get_key_ring
 from vibe_audit.core.errors import install_error_handlers
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
         audits,
         builder,
         improvements,
+        ci,
         activity,
         capabilities,
     ):

@@ -1,0 +1,40 @@
+name: Vibe Audit gate
+description: >-
+  Audits the checked-out code on your Vibe Audit AI server and fails when a change adds a verified
+  finding at or above a severity. Hypotheses and model opinions are listed but never block.
+
+inputs:
+  server:
+    description: Address of your Vibe Audit AI server, such as https://audit.example.com
+    required: true
+  token:
+    description: A CI token made on the application's page. Pass it from a repository secret.
+    required: true
+  threshold:
+    description: The lowest severity that blocks (low, medium, high or critical)
+    default: high
+  allow-inconclusive:
+    description: Set to "true" to let a change through when the comparison could not be made
+    default: "false"
+  timeout-minutes:
+    description: How long to wait for the audit
+    default: "30"
+  path:
+    description: The checked-out repository, or a folder inside it
+    default: .
+
+runs:
+  using: composite
+  steps:
+    # Values go in through the environment. Put into the script text, a branch name could run code.
+    - shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/gate.py"
+      env:
+        VIBE_SERVER: ${{ inputs.server }}
+        VIBE_TOKEN: ${{ inputs.token }}
+        VIBE_THRESHOLD: ${{ inputs.threshold }}
+        VIBE_ALLOW_INCONCLUSIVE: ${{ inputs.allow-inconclusive }}
+        VIBE_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        VIBE_PATH: ${{ inputs.path }}
+        VIBE_BRANCH: ${{ github.head_ref || github.ref_name }}
+        VIBE_BASE_BRANCH: ${{ github.base_ref }}

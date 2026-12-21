@@ -187,6 +187,13 @@ def start_cycle(
         raise not_found("Audit")
     if baseline.state != "complete":
         raise AppError(409, "audit_not_complete", "Choose findings from a completed audit.")
+    if baseline.trigger == "ci":
+        raise AppError(
+            409,
+            "ci_audit",
+            "This audit is of code submitted by CI, not of the application's own sources. Fix it "
+            "on that branch; the next CI run checks it again.",
+        )
     ids = list(dict.fromkeys(body.finding_ids))
     if len(ids) > settings.improvement_max_findings:
         raise AppError(

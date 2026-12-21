@@ -14,9 +14,10 @@ import {
   requirementLabel,
   sourceLabel,
 } from "@/lib/labels";
-import type { Application, AuditSummary, CycleSummary, RequirementKind, Source } from "@/lib/types";
+import type { Application, AuditSummary, CiOverview, CycleSummary, RequirementKind, Source } from "@/lib/types";
 
 import { AuthorizeForm } from "./authorize-form";
+import { CiTokenForm } from "./ci";
 import { Journeys } from "./journeys";
 import { SourceForm } from "./source-form";
 import { StartAuditButton } from "./start-audit";
@@ -53,13 +54,14 @@ function sourceFacts({ kind, facts, locator, size_bytes }: Source): string[] {
 
 export default async function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
   const { id } = await params;
-  const [me, app, statement, capabilities, audits, cycles] = await Promise.all([
+  const [me, app, statement, capabilities, audits, cycles, ci] = await Promise.all([
     getMe(),
     load(id),
     apiGet<{ version: string; text: string }>("/applications/authorization-statement"),
     getCapabilities(),
     apiGet<AuditSummary[]>(`/applications/${encodeURIComponent(id)}/audits`),
     apiGet<CycleSummary[]>(`/applications/${encodeURIComponent(id)}/cycles`),
+    apiGet<CiOverview>(`/applications/${encodeURIComponent(id)}/ci`),
   ]);
   const can = (permission: (typeof me.permissions)[number]) => me.permissions.includes(permission);
 
@@ -162,6 +164,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
                 <li key={audit.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                   <Link href={`/audits/${audit.id}`} className="text-sm font-medium text-accent underline-offset-4 hover:underline">
                     Audit started {formatDateTime(audit.created_at)}
+                    {audit.trigger === "ci" && ", by CI"}
                   </Link>
                   <span className="flex items-center gap-2 text-sm text-muted">
                     {audit.error}
@@ -314,6 +317,62 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
                 ? "Every submitted host is authorized."
                 : "Add a URL source first. Authorization always covers one specific host."}
             </p>
+          )}
+        </Panel>
+
+        <Panel
+          title="CI gate"
+          description="A build submits its code, and the gate fails it only for new or worse verified findings. Hypotheses and model opinions never block."
+        >
+          {ci.runs.length > 0 && (
+            <ul className="mb-5 divide-y divide-line">
+              {ci.runs.map((run) => (
+                <li key={run.audit_id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
+                  <Link
+                    href={`/audits/${run.audit_id}`}
+                    className="text-sm font-medium wrap-anywhere text-accent underline-offset-4 hover:underline"
+                  >
+                    {run.branch} at {run.commit_sha.slice(0, 7)}
+                  </Link>
+                  <span className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    {run.base_branch ? `compared with ${run.base_branch}` : "baseline"}, {formatDateTime(run.created_at)}
+                    <Badge tone={auditStateTone[run.state]}>{auditStateLabel[run.state]}</Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {ci.tokens.length > 0 && (
+            <ul className="mb-5 divide-y divide-line">
+              {ci.tokens.map((token) => (
+                <li key={token.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
+                  <div className="min-w-0 text-sm">
+                    <p className="font-medium wrap-anywhere">{token.name}</p>
+                    <p className="text-muted">
+                      Token until {formatDate(token.expires_at)},{" "}
+                      {token.last_used_at ? `last used ${formatDateTime(token.last_used_at)}` : "never used"}
+                    </p>
+                  </div>
+                  {me.permissions.includes("manage_members") && (
+                    <ConfirmButton
+                      trigger="Revoke"
+                      triggerLabel={`Revoke the token ${token.name}`}
+                      title={`Revoke ${token.name}?`}
+                      confirmLabel="Revoke it"
+                      method="DELETE"
+                      path={`/applications/${app.id}/ci/tokens/${token.id}`}
+                    >
+                      Builds that use it stop working at once.
+                    </ConfirmButton>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {me.permissions.includes("manage_members") ? (
+            <CiTokenForm applicationId={app.id} />
+          ) : (
+            <p className="text-sm text-muted">Admins and owners make the tokens that builds use.</p>
           )}
         </Panel>
 

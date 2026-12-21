@@ -12,10 +12,13 @@ from vibe_audit.identity.access import Permission
 from vibe_audit.identity.models import Membership, User
 
 
-def requests_for(app_id, source_id, auth_id, version, verification_id, journey_id, audit_id=None):
+def requests_for(
+    app_id, source_id, auth_id, version, verification_id, journey_id, token_id, audit_id=None
+):
     """Every route that takes an application ID, with a body that is otherwise valid."""
     base = f"/applications/{app_id}"
     edit, consent = Permission.EDIT, Permission.AUTHORIZE_TESTING
+    manage = Permission.MANAGE_MEMBERS
     details = {"json": {"name": "Taken over", "description": "x"}}
     url = {"json": {"url": "https://a.example.com"}}
     repo = {"json": {"repository": "octo/repo"}}
@@ -58,6 +61,9 @@ def requests_for(app_id, source_id, auth_id, version, verification_id, journey_i
         "edit journey": ("PUT", f"{base}/journeys/{journey_id}", journey, edit),
         "approve journey": ("POST", f"{base}/journeys/{journey_id}/approve", {}, edit),
         "delete journey": ("DELETE", f"{base}/journeys/{journey_id}", {}, edit),
+        "ci overview": ("GET", f"{base}/ci", {}, Permission.VIEW),
+        "create ci token": ("POST", f"{base}/ci/tokens", {"json": {"name": "Taken"}}, manage),
+        "revoke ci token": ("DELETE", f"{base}/ci/tokens/{token_id}", {}, manage),
         "delete source": ("DELETE", f"{base}/sources/{source_id}", {}, edit),
         "delete": ("DELETE", base, {}, Permission.DELETE),
     }
@@ -79,6 +85,7 @@ def target(user):
     journey = user.post(
         f"/applications/{app_id}/journeys", json={"name": "Home", "script": "go to /"}
     ).json()
+    token = user.post(f"/applications/{app_id}/ci/tokens", json={"name": "Build"}).json()
     audit = user.post(f"/applications/{app_id}/audits").json()
     return app_id, requests_for(
         app_id,
@@ -87,6 +94,7 @@ def target(user):
         version,
         verification["id"],
         journey["id"],
+        token["id"],
         audit["id"],
     )
 
@@ -105,6 +113,7 @@ def test_every_application_route_is_covered(app):
         "v",
         "{verification_id}",
         "{journey_id}",
+        "{token_id}",
     )
     listed = {(method, path) for method, path, _, _ in requests_for(*placeholders).values()}
     actual = {
@@ -192,7 +201,8 @@ def test_every_audit_route_is_covered(app):
         (method.upper(), path.removeprefix("/api/v1"))
         for path, operations in app.openapi()["paths"].items()
         for method in operations
-        if "{audit_id}" in path
+        # Builds have a token instead of a role; test_ci covers those.
+        if "{audit_id}" in path and "/ci/" not in path
     }
     assert actual == listed
 

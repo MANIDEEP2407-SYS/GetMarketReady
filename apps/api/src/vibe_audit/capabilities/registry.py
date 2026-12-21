@@ -131,6 +131,31 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         "resolved, not resolved, regressed or not checked, with the evidence behind it",
         8,
     ),
+    (
+        "workspace.members",
+        "platform",
+        "Members and quotas",
+        "Email invitations, four roles, a switcher between workspaces, and limits on audits, "
+        "storage and model spending",
+        9,
+    ),
+    (
+        "account.security",
+        "platform",
+        "Account security",
+        "Email confirmation, password reset, two-step sign-in with recovery codes, and a list of "
+        "signed-in devices",
+        9,
+    ),
+    (
+        "git.ci",
+        "git",
+        "CI gate",
+        "A script and GitHub Action that audit a change and fail it only for new or worse "
+        "verified findings. Tested against this server with a real Git repository; not yet run on "
+        "GitHub itself",
+        9,
+    ),
 ]
 
 PLANNED: list[tuple[str, Area, str, str, int]] = [
@@ -166,7 +191,6 @@ PLANNED: list[tuple[str, Area, str, str, int]] = [
         6,
     ),
     ("git.fix", "git", "Fix pull requests", "Approved fixes with verification evidence", 8),
-    ("git.ci", "git", "CI rules", "A GitHub Action that can block on verified findings", 9),
     (
         "builder.run",
         "builder",
