@@ -19,7 +19,7 @@ Completed 2026-12-21, except the GitHub App (G1).
 
 ## How it was checked
 
-- **155 API tests** on PostgreSQL 16, including an acceptance test that audits a fixture shop (Next.js, Express and FastAPI services) and checks the exact map: 15 components, 8 connections and 4 findings, each excerpt identical to the redacted fixture line. The fixture includes a prompt injection, a fake token and a `.env` file.
+- **162 API tests** on PostgreSQL 16, including an acceptance test that audits a fixture shop (Next.js, Express and FastAPI services) and checks the exact map: 15 components, 8 connections and 4 findings, each excerpt identical to the redacted fixture line. The fixture includes a prompt injection, a fake token and a `.env` file.
 - Every audit route is tested for outsiders and each role, and a test fails if a new audit route is not added to that list.
 - **Seven protections were removed one at a time** in a copy of the code to confirm that a test fails without each: the audit tenant filter, the recent-audits tenant filter, contract validation, the budget check before calling, redaction of model input, redaction of evidence excerpts, and the credential-file skip list.
 - **12 browser tests.** The new one uploads a ZIP, runs an audit through the real worker, selects a map node, opens a finding's evidence, and runs axe (WCAG 2.2 AA rules) and sideways-scroll checks at 320 and 768 px on the audit page.
@@ -27,6 +27,8 @@ Completed 2026-12-21, except the GitHub App (G1).
 - **Two real public repositories**, downloaded from GitHub:
   - `pallets/click`, a CLI library: 157 of 179 files read and nothing mapped, which is correct for code with no network surface.
   - `gothinkster/node-express-realworld-example-app`, an Express API. The first run found 8 of its 20 routes and an edge taken from a test file. Both defects are fixed and covered by tests; a rerun of the extractor on the same commit finds all 20 routes, checked by hand against the source.
+
+- **Speed and three more repositories** (after the first push): timing each step showed the download takes 96% of an audit of `excalidraw/excalidraw` (33 s of 34 s; reading and mapping 12.6 MB of code took 1.3 s). Repository copies are now kept by commit, so a second audit of the same commit took 2.1 s instead of 35.9 s through the running app. The same testing found that `fastapi/full-stack-fastapi-template` was refused for containing symbolic links, and that a renamed repository (`calcom/cal.com`, now `calcom/cal.diy`) could be neither added nor downloaded. Both are fixed: the template now maps 18 endpoints with 4 links skipped, and the old name is pinned under the new one. Three more protections were removed one at a time to confirm a test catches each: the redirect host check, the symbolic-link skip, and the commit in the copy's key.
 
 Browser and real-repository testing found four defects, all fixed: the worker was stopped by the API reloader on Windows, the map grid overflowed small screens, a link was distinguished by colour alone, and the two extractor gaps above.
 
@@ -40,3 +42,4 @@ Browser and real-repository testing found four defects, all fixed: the worker wa
 - **Redis and Celery are not used** ([ADR 0004](../adr/0004-postgres-job-queue.md)).
 - **No sandbox.** The worker reads submitted code as text in its own process and never runs it.
 - Secret redaction is pattern-based and will miss unusual formats.
+- **Very large monorepos** (for example `twentyhq/twenty`) are refused: the archive's file list is larger than the 8 MB limit on its central directory.

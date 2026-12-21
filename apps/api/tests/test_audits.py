@@ -1,8 +1,12 @@
 """Audits end to end: API, pipeline, evidence, model gateway."""
 
 import dataclasses
+import io
 import json
+import os
+import time
 import uuid
+import zipfile
 
 import httpx
 import pytest
@@ -262,11 +266,21 @@ def test_list_audits_and_activity(user, shop):
 # --- GitHub ---------------------------------------------------------------------------------
 
 
-def github(zip_bytes, *, redirect="https://codeload.github.com/acme/shop/zip/abc", seen=None):
+def github(
+    zip_bytes,
+    *,
+    redirect="https://codeload.github.com/acme/shop/zip/abc",
+    seen=None,
+    renamed=False,
+):
     def handler(request: httpx.Request):
         if seen is not None:
             seen.append(str(request.url))
         if request.url.host == "api.github.com":
+            if renamed and request.url.path.startswith("/repos/"):
+                sha = request.url.path.rsplit("/", 1)[1]
+                moved = f"https://api.github.com/repositories/9/zipball/{sha}"
+                return httpx.Response(301, headers={"location": moved})
             return httpx.Response(302, headers={"location": redirect})
         return httpx.Response(200, content=zip_bytes)
 
@@ -276,8 +290,10 @@ def github(zip_bytes, *, redirect="https://codeload.github.com/acme/shop/zip/abc
 
 
 def add_github_source(db, app_id, workspace_id):
+    """Returns the pinned commit, unique per call so that no test reuses another's download."""
     from vibe_audit.applications.models import Source
 
+    sha = uuid.uuid4().hex + "0" * 8
     db.add(
         Source(
             workspace_id=workspace_id,
@@ -285,23 +301,94 @@ def add_github_source(db, app_id, workspace_id):
             kind="github",
             label="acme/shop",
             locator="https://github.com/acme/shop",
-            facts={"full_name": "acme/shop", "commit_sha": "a" * 40},
+            facts={"full_name": "acme/shop", "commit_sha": sha},
         )
     )
     db.commit()
+    return sha
+
+
+def github_app(user, db):
+    app_id = user.create_app()["id"]
+    sha = add_github_source(db, app_id, uuid.UUID(user.get("/auth/me").json()["workspace_id"]))
+    return app_id, sha
 
 
 def test_github_source_is_downloaded_at_its_pinned_commit(user, run_audit, db):
-    app_id = user.create_app()["id"]
-    add_github_source(db, app_id, uuid.UUID(user.get("/auth/me").json()["workspace_id"]))
+    app_id, sha = github_app(user, db)
     audit_id = start(user, app_id)
     seen: list[str] = []
     run_audit(audit_id, github=github(shop_zip("acme-shop-aaaaaaa/"), seen=seen))
-    assert seen[0] == f"https://api.github.com/repos/acme/shop/zipball/{'a' * 40}"
+    assert seen[0] == f"https://api.github.com/repos/acme/shop/zipball/{sha}"
     audit = user.get(f"/audits/{audit_id}").json()
     assert audit["state"] == "complete"
     assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)
-    assert audit["profile"]["sources"][0]["commit_sha"] == "a" * 40
+    assert audit["profile"]["sources"][0]["commit_sha"] == sha
+
+
+def test_renamed_repositories_are_followed_on_the_api_host_only(user, run_audit, db):
+    app_id, sha = github_app(user, db)
+    audit_id = start(user, app_id)
+    seen: list[str] = []
+    run_audit(audit_id, github=github(shop_zip(), seen=seen, renamed=True))
+    assert seen == [
+        f"https://api.github.com/repos/acme/shop/zipball/{sha}",
+        f"https://api.github.com/repositories/9/zipball/{sha}",
+        "https://codeload.github.com/acme/shop/zip/abc",
+    ]
+    assert user.get(f"/audits/{audit_id}").json()["counts"]["components"] == len(
+        EXPECTED_COMPONENTS
+    )
+
+
+def test_a_commit_is_downloaded_once_and_reused(user, run_audit, db):
+    app_id, _ = github_app(user, db)
+    first, second = [], []
+    for seen in (first, second):
+        audit_id = start(user, app_id)
+        run_audit(audit_id, github=github(shop_zip(), seen=seen))
+        audit = user.get(f"/audits/{audit_id}").json()
+        assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)
+    assert len(first) == 2 and second == []
+    assert any("earlier audit of this commit" in p["message"] for p in audit["progress"])
+
+
+def test_reuse_can_be_turned_off(user, run_audit, db):
+    app_id, _ = github_app(user, db)
+    seen: list[str] = []
+    for _ in range(2):
+        fake = github(shop_zip(), seen=seen)
+        run_audit(start(user, app_id), github=fake, repository_cache_days=0)
+    assert len(seen) == 4
+
+
+def test_symbolic_links_are_skipped_without_being_read(user, run_audit, db):
+    buffer = io.BytesIO(shop_zip())
+    with zipfile.ZipFile(buffer, "a") as archive:
+        link = zipfile.ZipInfo("corner-shop-main/server/secrets.js")
+        link.external_attr = 0o120777 << 16
+        archive.writestr(link, "../../../../etc/passwd")
+    app_id, _ = github_app(user, db)
+    audit_id = start(user, app_id)
+    run_audit(audit_id, github=github(buffer.getvalue()))
+    audit = user.get(f"/audits/{audit_id}").json()
+    assert audit["profile"]["sources"][0]["files"]["skipped_link"] == 1
+    assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)
+    assert any("1 symbolic links (never followed)" in p["message"] for p in audit["progress"])
+
+
+def test_old_repository_copies_are_pruned(tmp_path):
+    from vibe_audit.storage.objects import LocalObjectStore
+
+    store = LocalObjectStore(tmp_path)
+    for key in ("repository-cache/old", "repository-cache/new", "uploads/old"):
+        store.put(key, io.BytesIO(b"x"))
+    week_ago = time.time() - 8 * 86_400
+    for key in ("repository-cache/old", "uploads/old"):
+        os.utime(tmp_path / key, (week_ago, week_ago))
+    assert store.prune("repository-cache", 7 * 86_400) == 1
+    assert sorted(p.name for p in (tmp_path / "repository-cache").iterdir()) == ["new"]
+    assert (tmp_path / "uploads" / "old").exists()
 
 
 @pytest.mark.parametrize(
@@ -314,8 +401,7 @@ def test_github_source_is_downloaded_at_its_pinned_commit(user, run_audit, db):
     ],
 )
 def test_github_downloads_are_constrained(user, run_audit, db, redirect, body, limit, reason):
-    app_id = user.create_app()["id"]
-    add_github_source(db, app_id, uuid.UUID(user.get("/auth/me").json()["workspace_id"]))
+    app_id, _ = github_app(user, db)
     audit_id = start(user, app_id)
     fake = github(body, **({"redirect": redirect} if redirect else {}))
     overrides = {"max_repository_bytes": limit} if limit else {}
@@ -448,8 +534,6 @@ def test_untrusted_data_cannot_close_its_wrapper_and_secrets_are_redacted():
 
 def test_upload_with_unsafe_paths_is_still_refused_at_audit_time(user, run_audit, db):
     """Repository archives get the same checks as uploads before anything is read."""
-    import io
-
     from vibe_audit.analysis.sources import check_archive
     from vibe_audit.core.errors import AppError
 

@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # Repository archives may only be downloaded from these hosts (GitHub redirects to codeload).
     github_download_hosts: list[str] = ["codeload.github.com"]
     max_repository_bytes: int = 100 * MB
+    # Public repository archives are kept by repository and commit for this many days, so another
+    # audit of the same commit needs no download. 0 turns this off.
+    repository_cache_days: int = 7
 
     # Background work
     worker_poll_seconds: float = 1.0

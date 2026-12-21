@@ -7,11 +7,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import BinaryIO
-from urllib.parse import urlsplit
 
 import httpx
 
-from vibe_audit.applications.intake import inspect_archive
+from vibe_audit.applications.intake import github_redirect, inspect_archive, is_link
 from vibe_audit.core.errors import AppError
 from vibe_audit.jobs.queue import RetryableError
 
@@ -83,6 +82,7 @@ class ReadStats:
     skipped_large: int = 0
     skipped_secret_file: int = 0
     skipped_binary: int = 0
+    skipped_link: int = 0
     stopped_at_limit: bool = False
     languages: dict[str, int] = field(default_factory=dict)
 
@@ -107,6 +107,9 @@ def read_archive(
         root = _common_root([e.filename for e in entries])
         stats.files_total += len(entries)
         for entry in entries:
+            if is_link(entry):  # its content is a path; never read it or follow it
+                stats.skipped_link += 1
+                continue
             path = entry.filename.removeprefix(root)
             pure = PurePosixPath(path)
             if any(part in SKIPPED_DIRECTORIES for part in pure.parts[:-1]):
@@ -158,19 +161,17 @@ def download_github_archive(
 ) -> Download:
     """Download a public repository at a pinned commit into a temporary file.
 
-    GitHub answers with a redirect to its download host. Redirects are followed by hand so that
-    only the configured hosts, over HTTPS, are ever contacted.
+    GitHub answers with a redirect to its download host, after first redirecting to the API's
+    /repositories/<id> path if the repository was renamed. Redirects are followed by hand so that
+    only the API host and the configured download hosts, over HTTPS, are ever contacted.
     """
     url = f"/repos/{full_name}/zipball/{commit_sha}"
-    for _ in range(3):
+    hosts = {*allowed_hosts, client.base_url.host}
+    for _ in range(4):
         try:
             with client.stream("GET", url, follow_redirects=False) as response:
                 if response.is_redirect:
-                    target = response.headers.get("location", "")
-                    parts = urlsplit(target)
-                    if parts.scheme != "https" or parts.hostname not in allowed_hosts:
-                        raise AppError(502, "unexpected_redirect", "GitHub redirected elsewhere.")
-                    url = target
+                    url = github_redirect(response, hosts)
                     continue
                 if response.status_code in (403, 429) or response.status_code >= 500:
                     raise RetryableError(f"GitHub returned {response.status_code}")

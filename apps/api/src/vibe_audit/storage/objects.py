@@ -3,6 +3,8 @@
 import hashlib
 import os
 import re
+import time
+import uuid
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -24,6 +26,7 @@ class ObjectStore(Protocol):
     def put(self, key: str, data: BinaryIO) -> StoredObject: ...
     def delete(self, key: str) -> None: ...
     def open(self, key: str) -> BinaryIO: ...
+    def prune(self, prefix: str, max_age_seconds: float) -> int: ...
 
 
 class LocalObjectStore:
@@ -39,7 +42,8 @@ class LocalObjectStore:
     def put(self, key: str, data: BinaryIO) -> StoredObject:
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.with_name(path.name + ".partial")
+        # Unique per call: two workers may store the same key at once.
+        partial = path.with_name(f"{path.name}.{uuid.uuid4().hex}.partial")
         hasher, size = hashlib.sha256(), 0
         try:
             with partial.open("wb") as out:
@@ -58,6 +62,21 @@ class LocalObjectStore:
     def open(self, key: str) -> BinaryIO:
         """Raises FileNotFoundError if the object was deleted."""
         return self._path(key).open("rb")
+
+    def prune(self, prefix: str, max_age_seconds: float) -> int:
+        """Delete objects under prefix that were stored longer ago than max_age_seconds."""
+        folder = self._path(prefix)
+        if not folder.is_dir():
+            return 0
+        cutoff, removed = time.time() - max_age_seconds, 0
+        for path in folder.rglob("*"):
+            try:
+                if path.is_file() and path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    removed += 1
+            except OSError:
+                continue  # in use or already gone; the next prune tries again
+        return removed
 
 
 @lru_cache

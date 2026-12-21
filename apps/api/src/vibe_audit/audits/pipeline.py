@@ -61,6 +61,7 @@ log = logging.getLogger(__name__)
 JOB_KIND = "audit.run"
 CONFIG_VERSION = "m2.1"
 READER = "vibe-audit/source-reader"
+CACHE_PREFIX = "repository-cache"
 
 
 class Cancelled(Exception):
@@ -73,6 +74,14 @@ class OutOfTime(Exception):
 
 def _digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def _file_sha256(file) -> str:
+    hasher = hashlib.sha256()
+    while chunk := file.read(1024 * 1024):
+        hasher.update(chunk)
+    file.seek(0)
+    return hasher.hexdigest()
 
 
 def _now() -> datetime:
@@ -303,7 +312,12 @@ class Pipeline:
                 f"Read {stats.files_read} of {stats.files_total} files from {label}{pinned}. "
                 f"Skipped: {stats.skipped_directory} in dependency or build folders, "
                 f"{stats.skipped_type} not source code, {stats.skipped_large} too large, "
-                f"{stats.skipped_secret_file} credential files (never read)."
+                f"{stats.skipped_secret_file} credential files (never read)"
+                + (
+                    f", {stats.skipped_link} symbolic links (never followed)."
+                    if stats.skipped_link
+                    else "."
+                )
             )
             if stats.stopped_at_limit:
                 summary += " Reading stopped at the size limit, so the map is incomplete."
@@ -332,6 +346,23 @@ class Pipeline:
     def _open_code(self, entry: dict):
         if entry["kind"] == "archive":
             return self.store.open(entry["storage_key"]), entry["sha256"]
+        # Only public repositories can be added today, so one cached copy serves every workspace.
+        # Private repositories (the GitHub App) must not share this cache across workspaces.
+        days = self.settings.repository_cache_days
+        name = f"{entry['label'].lower()}@{entry['commit_sha']}"
+        key = f"{CACHE_PREFIX}/{hashlib.sha256(name.encode()).hexdigest()}"
+        if days > 0:
+            try:
+                cached = self.store.open(key)
+            except FileNotFoundError:
+                pass
+            else:
+                self.progress(
+                    f"Using the copy of {entry['label']} downloaded for an earlier audit of "
+                    "this commit.",
+                    agent="network",
+                )
+                return cached, _file_sha256(cached)
         with self.github() as client:
             download = sources.download_github_archive(
                 client,
@@ -340,6 +371,13 @@ class Pipeline:
                 allowed_hosts=self.settings.github_download_hosts,
                 max_bytes=self.settings.max_repository_bytes,
             )
+        if days > 0:
+            try:
+                self.store.put(key, download.file)
+                self.store.prune(CACHE_PREFIX, days * 86_400)
+            except OSError:
+                log.warning("could not keep a copy of %s", entry["label"], exc_info=True)
+            download.file.seek(0)
         return download.file, download.sha256
 
     # --- recording ---------------------------------------------------------------------------
