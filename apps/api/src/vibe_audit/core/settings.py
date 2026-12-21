@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     journey_step_timeout_ms: int = 10_000
     journey_max_seconds: int = 90
     max_journeys_per_audit: int = 20
+    # Product agent: pages measured per audit, and the Core Web Vitals 'poor' thresholds.
+    max_pages_per_audit: int = 8
+    product_lcp_poor_ms: int = 4000
+    product_cls_poor: float = 0.25
 
     # Background work
     worker_poll_seconds: float = 1.0

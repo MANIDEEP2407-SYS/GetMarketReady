@@ -48,7 +48,7 @@ export default async function Dashboard() {
           <ApplicationList applications={applications.slice(0, 5)} canEdit={canEdit} />
         </Panel>
         <div className="grid gap-6 lg:grid-cols-2">
-          <Panel title="Recent audits" description="The Network, Security and Functional agents run so far; audits are not scored yet.">
+          <Panel title="Recent audits" description="The Network, Security, Functional and Product agents run so far; audits are not scored yet.">
             {audits.length ? (
               <ul className="divide-y divide-line">
                 {audits.map((audit) => (

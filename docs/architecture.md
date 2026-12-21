@@ -65,9 +65,11 @@ vibe_audit/
   analysis/      + journey language, Playwright runner                       M4
   net/           + egress proxy for the browser                              M4
   audits/functional.py, targets.py  Functional agent; shared live-host gate  M4
+  analysis/      + page measurement (axe-core vendored), product rules        M5
+  audits/product.py, results.py  Product agent; requirement results          M5
   --- planned ---
   orchestration/ Chief Intelligence Agent across several agents  M6 (M2 runs one agent from audits/)
-  agents/        product M5 (Security and Functional live in audits/ for now)
+  agents/        (the Security, Functional and Product agents live in audits/ for now)
   tools/         tool execution layer, sandbox client            needs a container runtime
   scm/           Git Intelligence Engine: GitHub App, webhooks   G1 not yet built; M6, M8
   scoring/ reports/                                              M6

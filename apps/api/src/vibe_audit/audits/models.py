@@ -342,3 +342,87 @@ class TestResultRecord(Base):
     blocked_hosts: Mapped[list[str]] = mapped_column(JSONB, default=list)
     evidence_id: Mapped[UUID | None]
     duration_ms: Mapped[int | None]
+
+
+class PageMeasurementRecord(Base):
+    """One page measured by the Product agent: timing, layout and accessibility rules."""
+
+    __tablename__ = "page_measurements"
+    __table_args__ = (
+        _audit_fk("page_measurements"),
+        ForeignKeyConstraint(
+            ["evidence_id", "audit_id"],
+            ["evidence.id", "evidence.audit_id"],
+            ondelete="CASCADE",
+            name="fk_page_measurements_evidence",
+        ),
+        CheckConstraint("status in ('measured','blocked')", name="status_valid"),
+        CheckConstraint(
+            "status <> 'measured' or evidence_id is not null", name="measurement_has_evidence"
+        ),
+        Index("ix_page_measurements_audit_id", "audit_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID]
+    audit_id: Mapped[UUID]
+    agent_run_id: Mapped[UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    url: Mapped[str] = mapped_column(String(2000))
+    final_url: Mapped[str | None] = mapped_column(String(2000))
+    host: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(Text)
+    http_status: Mapped[int | None]
+    desktop: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    mobile: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    violations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    blocked_hosts: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    evidence_id: Mapped[UUID | None]
+    duration_ms: Mapped[int | None]
+
+
+class FeatureAssessmentRecord(Base):
+    """A judgement of one feature's value. Never applied: negative ones wait for a person."""
+
+    __tablename__ = "feature_assessments"
+    __table_args__ = (
+        _audit_fk("feature_assessments"),
+        ForeignKeyConstraint(
+            ["evidence_id", "audit_id"],
+            ["evidence.id", "evidence.audit_id"],
+            ondelete="CASCADE",
+            name="fk_feature_assessments_evidence",
+        ),
+        CheckConstraint(
+            "classification in ('essential','valuable','optional','redundant','unnecessary',"
+            "'harmful')",
+            name="classification_valid",
+        ),
+        CheckConstraint("certainty >= 0 and certainty <= 1", name="certainty_range"),
+        # Mirrors the contract: an uncertain negative judgement must ask the user.
+        CheckConstraint(
+            "classification not in ('redundant','unnecessary','harmful') or certainty >= 0.8 "
+            "or needs_user_confirmation",
+            name="uncertain_negative_asks",
+        ),
+        CheckConstraint(
+            "decision is null or decision in ('keep','remove','unsure')", name="decision_valid"
+        ),
+        Index("ix_feature_assessments_audit_id", "audit_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID]
+    audit_id: Mapped[UUID]
+    agent_run_id: Mapped[UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"))
+    requirement_id: Mapped[UUID | None]
+    feature: Mapped[str] = mapped_column(Text)
+    classification: Mapped[str] = mapped_column(String(16))
+    rationale: Mapped[str] = mapped_column(Text)
+    certainty: Mapped[float]
+    needs_user_confirmation: Mapped[bool]
+    question: Mapped[str | None] = mapped_column(Text)
+    evidence_id: Mapped[UUID]
+    decision: Mapped[str | None] = mapped_column(String(16))
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

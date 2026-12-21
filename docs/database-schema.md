@@ -65,6 +65,13 @@ erDiagram
 | `audits.inputs` | Requirements and approved journeys pinned when the audit starts | Later edits do not change what an audit tested |
 | `evidence.files` | Trace and screenshot stored with a piece of evidence | Name to storage key, size and SHA-256; keys never leave the server |
 
+## Implemented in Milestone 5
+
+| Table or column | Purpose | Notable constraints |
+|---|---|---|
+| `page_measurements` | One page measured by the Product agent: desktop and phone timing, layout, axe-core violations, blocked hosts | Composite FK to its audit; `status` measured or blocked; a measured page requires `evidence_id` (check constraint) from the same audit (composite FK) |
+| `feature_assessments` | A language model's judgement of one stated feature, and the person's decision | Composite FK to its audit; classification uses the contract's values; certainty between 0 and 1; a negative classification below 0.8 certainty must ask the user (check `uncertain_negative_asks`); decision keep, remove or unsure, with who and when |
+
 ## Planned
 
 Created in the milestone that first writes to them, so there are no empty tables implying features that do not exist.

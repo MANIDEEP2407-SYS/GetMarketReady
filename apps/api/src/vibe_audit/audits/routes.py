@@ -20,21 +20,27 @@ from vibe_audit.audits.models import (
     Component,
     ComponentEdge,
     EvidenceRecord,
+    FeatureAssessmentRecord,
     FindingEvidence,
     FindingRecord,
     ModelCall,
+    PageMeasurementRecord,
     TestResultRecord,
 )
+from vibe_audit.audits.results import requirement_matrix
 from vibe_audit.audits.schemas import (
     AgentRunOut,
     AuditDetail,
     AuditSummary,
     ComponentOut,
     Counts,
+    DecisionInput,
     EdgeOut,
     EvidenceOut,
+    FeatureOut,
     FindingOut,
     MapOut,
+    PageOut,
     ProgressOut,
     RecentAudit,
     RequirementResult,
@@ -71,7 +77,7 @@ def _audit(db: Session, caller: Caller, audit_id: UUID) -> Audit:
     return audit
 
 
-def _log(db: Session, caller: Caller, action: str, audit: Audit) -> None:
+def _log(db: Session, caller: Caller, action: str, audit: Audit, **detail) -> None:
     record(
         db,
         action,
@@ -81,6 +87,7 @@ def _log(db: Session, caller: Caller, action: str, audit: Audit) -> None:
         ip=caller.ip,
         subject=("audit", audit.id),
         application_id=str(audit.application_id),
+        **detail,
     )
 
 
@@ -111,6 +118,12 @@ def start_audit(application_id: UUID, caller: CanEdit, db: Db, settings: Config)
     ]
     inputs = {
         "environment": application.environment,
+        "application": {
+            "name": application.name,
+            "description": application.description,
+            "main_purpose": application.main_purpose,
+            "target_audience": application.target_audience,
+        },
         "requirements": [
             {"id": str(r.id), "kind": r.kind, "text": r.text} for r in application.requirements
         ],
@@ -324,8 +337,11 @@ def get_evidence(audit_id: UUID, evidence_id: UUID, caller: CanView, db: Db) -> 
 # --- functional results ----------------------------------------------------------------------
 
 Store = Annotated[ObjectStore, Depends(get_object_store)]
-FILE_TYPES = {"trace": ("application/zip", "attachment"), "screenshot": ("image/png", "inline")}
-EXECUTED = ("passed", "failed", "partially_passed")
+FILE_TYPES = {
+    "trace": ("application/zip", "attachment"),
+    "screenshot": ("image/png", "inline"),
+    "mobile": ("image/png", "inline"),
+}
 
 
 def _tests(db: Session, audit: Audit) -> list[TestResultOut]:
@@ -351,35 +367,8 @@ def get_tests(audit_id: UUID, caller: CanView, db: Db) -> list[TestResultOut]:
 def get_requirements(audit_id: UUID, caller: CanView, db: Db) -> list[RequirementResult]:
     """Each stated requirement and what the journeys linked to it showed. Nothing else counts."""
     audit = _audit(db, caller, audit_id)
-    tests = [t for t in _tests(db, audit) if t.kind == "journey"]
-    results = []
-    for requirement in (audit.inputs or {}).get("requirements", []):
-        mine = [t for t in tests if str(t.requirement_id) == requirement["id"]]
-        ran = [t.status for t in mine if t.status in EXECUTED]
-        if ran:
-            status = (
-                "passed"
-                if all(s == "passed" for s in ran)
-                else "failed"
-                if all(s == "failed" for s in ran)
-                else "partially_passed"
-            )
-            reason = None
-        elif mine:
-            status, reason = mine[0].status, mine[0].reason
-        else:
-            status, reason = "not_tested", "No approved journey checks this requirement."
-        results.append(
-            RequirementResult(
-                id=requirement["id"],
-                kind=requirement["kind"],
-                text=requirement["text"],
-                status=status,
-                reason=reason,
-                test_ids=[t.id for t in mine],
-            )
-        )
-    return results
+    matrix = requirement_matrix((audit.inputs or {}).get("requirements", []), _tests(db, audit))
+    return [RequirementResult.model_validate(r, from_attributes=True) for r in matrix]
 
 
 @router.get("/audits/{audit_id}/evidence/{evidence_id}/files/{name}")
@@ -396,7 +385,7 @@ def get_evidence_file(
     if name not in FILE_TYPES or not stored:
         raise not_found("File")
     media_type, disposition = FILE_TYPES[name]
-    extension = "zip" if name == "trace" else "png"
+    extension = "zip" if name == "trace" else "png"  # every other allowed name is a PNG
     with store.open(stored["key"]) as handle:
         data = handle.read()
     return Response(
@@ -408,3 +397,55 @@ def get_evidence_file(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# --- product results -------------------------------------------------------------------------
+
+
+@router.get("/audits/{audit_id}/pages")
+def get_pages(audit_id: UUID, caller: CanView, db: Db) -> list[PageOut]:
+    audit = _audit(db, caller, audit_id)
+    rows = db.execute(
+        select(PageMeasurementRecord, EvidenceRecord.files)
+        .outerjoin(EvidenceRecord, EvidenceRecord.id == PageMeasurementRecord.evidence_id)
+        .where(PageMeasurementRecord.audit_id == audit.id)
+        .order_by(PageMeasurementRecord.url)
+    ).all()
+    return [
+        PageOut.model_validate(r).model_copy(update={"files": sorted(files or {})})
+        for r, files in rows
+    ]
+
+
+def _features(db: Session, audit: Audit) -> list[FeatureAssessmentRecord]:
+    return list(
+        db.scalars(
+            select(FeatureAssessmentRecord)
+            .where(FeatureAssessmentRecord.audit_id == audit.id)
+            .order_by(
+                FeatureAssessmentRecord.needs_user_confirmation.desc(),
+                FeatureAssessmentRecord.feature,
+            )
+        )
+    )
+
+
+@router.get("/audits/{audit_id}/features")
+def get_features(audit_id: UUID, caller: CanView, db: Db) -> list[FeatureOut]:
+    return [FeatureOut.model_validate(f) for f in _features(db, _audit(db, caller, audit_id))]
+
+
+@router.post("/audits/{audit_id}/features/{feature_id}/decision")
+def decide_feature(
+    audit_id: UUID, feature_id: UUID, body: DecisionInput, caller: CanEdit, db: Db
+) -> FeatureOut:
+    """Records what a person decided. Nothing in the application is changed by it."""
+    audit = _audit(db, caller, audit_id)
+    feature = next((f for f in _features(db, audit) if f.id == feature_id), None)
+    if not feature:
+        raise not_found("Feature assessment")
+    feature.decision = body.decision
+    feature.decided_by, feature.decided_at = caller.user.id, datetime.now(UTC)
+    _log(db, caller, "feature.decided", audit, feature=feature.feature, decision=body.decision)
+    db.commit()
+    return FeatureOut.model_validate(feature)

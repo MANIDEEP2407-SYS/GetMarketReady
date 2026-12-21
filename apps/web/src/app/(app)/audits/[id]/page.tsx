@@ -5,12 +5,14 @@ import { EvidenceDetails } from "@/components/evidence";
 import { Badge, PageHeader, Panel } from "@/components/ui";
 import { apiGet, getCapabilities, getMe } from "@/lib/api";
 import { formatDateTime, plural } from "@/lib/format";
-import { edgeKindLabel, severityTone, verificationLabel } from "@/lib/labels";
+import { basisLabel, edgeKindLabel, severityTone, verificationLabel } from "@/lib/labels";
 import type {
   ArchitectureMap,
   AuditDetail,
   ComponentKind,
+  FeatureAssessment,
   Finding,
+  PageMeasurement,
   RequirementResult,
   TestResult,
 } from "@/lib/types";
@@ -18,6 +20,7 @@ import type {
 import { ArchitectureMapView } from "./architecture-map";
 import { FunctionalResults } from "./functional-results";
 import { AuditLive } from "./live";
+import { ProductResults } from "./product-results";
 
 const load = (id: string) => apiGet<AuditDetail>(`/audits/${encodeURIComponent(id)}`);
 
@@ -51,20 +54,30 @@ const agentInfo = {
     short: "Functional",
     summary: "Your approved journeys, run in a headless browser on authorized, verified hosts.",
   },
+  product: {
+    name: "User and product",
+    short: "Product",
+    summary:
+      "Measured accessibility rules, load timing and phone layout on authorized, verified hosts, plus a language model's heuristic review and feature judgements, labelled as opinions.",
+  },
 } as const;
+
+const AGENTS = ["network", "security", "functional", "product"] as const;
 
 export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
   const { id } = await params;
   const [me, audit, capabilities] = await Promise.all([getMe(), load(id), getCapabilities()]);
   const complete = audit.state === "complete";
-  const [map, findings, tests, requirements] = complete
+  const [map, findings, tests, requirements, pages, features] = complete
     ? await Promise.all([
         apiGet<ArchitectureMap>(`/audits/${audit.id}/map`),
         apiGet<Finding[]>(`/audits/${audit.id}/findings`),
         apiGet<TestResult[]>(`/audits/${audit.id}/tests`),
         apiGet<RequirementResult[]>(`/audits/${audit.id}/requirements`),
+        apiGet<PageMeasurement[]>(`/audits/${audit.id}/pages`),
+        apiGet<FeatureAssessment[]>(`/audits/${audit.id}/features`),
       ])
-    : [null, null, null, null];
+    : [null, null, null, null, null, null];
   const run = audit.runs.find((r) => r.agent === "network");
   const ran = new Set(audit.runs.map((r) => `agent.${r.agent}`));
   const notRun = (capabilities ?? []).filter(
@@ -91,10 +104,10 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
 
         <Panel
           title="Agents"
-          description="This version runs three agents. A dimension that was not checked has no result, which is not the same as a clean result."
+          description="This version runs four agents. A dimension that was not checked has no result, which is not the same as a clean result."
         >
           <ul className="grid gap-3 sm:grid-cols-2">
-            {(["network", "security", "functional"] as const).map((agent) => {
+            {AGENTS.map((agent) => {
               const agentRun = audit.runs.find((r) => r.agent === agent);
               return (
                 <li key={agent} className="rounded-md border border-line p-3">
@@ -212,7 +225,7 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
 
             <Panel
               title="Findings"
-              description="Ordered with confirmed findings first. Unconfirmed ones are possibilities to check, not results."
+              description="Ordered with confirmed findings first. Unconfirmed ones are possibilities to check, not results. Each finding says what it rests on: a measurement, the source code, or a language model's opinion."
             >
               {findings.length ? (
                 <ul className="space-y-4">
@@ -222,9 +235,11 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                         <Badge>{agentInfo[f.agent as keyof typeof agentInfo]?.short ?? f.agent}</Badge>
                         <Badge tone={severityTone[f.severity]}>{f.severity}</Badge>
                         <Badge tone={f.verification === "verified" ? "good" : "neutral"}>{verificationLabel[f.verification]}</Badge>
+                        <Badge tone={f.basis === "model_opinion" ? "opinion" : "neutral"}>{basisLabel[f.basis]}</Badge>
                         <span className="text-xs text-muted">
-                          confidence {Math.round(f.confidence * 100)}% ·{" "}
-                          {f.observation === "runtime" ? "observed on the live site" : "read from the source"}
+                          confidence {Math.round(f.confidence * 100)}%
+                          {f.basis !== "model_opinion" &&
+                            ` · ${f.observation === "runtime" ? "observed on the live site" : "read from the source"}`}
                         </span>
                       </div>
                       <h3 className="mt-2 font-medium">{f.title}</h3>
@@ -257,14 +272,22 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
                 </ul>
               ) : (
                 <p className="text-sm text-muted">
-                  The Network, Security and Functional agents recorded no findings. The product dimension was not
-                  checked, and the coverage list below shows what the three agents did not check.
+                  The four agents recorded no findings. The coverage list below shows what they did not check.
                 </p>
               )}
             </Panel>
 
             {tests && requirements && (
               <FunctionalResults auditId={audit.id} tests={tests} requirements={requirements} />
+            )}
+
+            {pages && features && (
+              <ProductResults
+                auditId={audit.id}
+                pages={pages}
+                features={features}
+                canEdit={me.permissions.includes("edit")}
+              />
             )}
 
             <Panel title="Coverage" description="What this audit examined, and what it did not.">

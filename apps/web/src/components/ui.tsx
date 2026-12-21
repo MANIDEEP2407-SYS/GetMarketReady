@@ -62,6 +62,8 @@ const tones = {
   good: "border-good/40 text-good",
   warn: "border-warn/40 text-warn",
   bad: "border-bad/40 text-bad",
+  // A language model's opinion: dashed, so it never reads as a measured result.
+  opinion: "border-dashed border-accent/60 text-accent",
 };
 
 export function Badge({ tone = "neutral", children }: { tone?: keyof typeof tones; children: ReactNode }) {

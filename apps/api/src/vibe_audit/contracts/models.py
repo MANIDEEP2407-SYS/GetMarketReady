@@ -173,6 +173,7 @@ class FeatureAssessment(Contract):
     rationale: Text
     certainty: Unit
     needs_user_confirmation: bool
+    evidence_ids: list[UUID] = []
 
     @model_validator(mode="after")
     def _cautious(self) -> "FeatureAssessment":
@@ -209,8 +210,15 @@ class AgentResult(Contract):
             used = cited(finding.evidence_ids, f"finding '{finding.title}'")
             if finding.verification is Verification.VERIFIED and not used & DETERMINISTIC:
                 raise ValueError(f"'{finding.title}' is verified without deterministic evidence")
+            if (
+                finding.verification is Verification.VERIFIED
+                and EvidenceMethod.MODEL_INFERENCE in used
+            ):
+                raise ValueError(f"'{finding.title}' is verified but rests on a model's opinion")
             if finding.observation is Observation.RUNTIME and not used & AT_RUNTIME:
                 raise ValueError(f"'{finding.title}' claims runtime observation without any")
+        for feature in self.features:
+            cited(feature.evidence_ids, f"assessment of '{feature.feature}'")
         for test in self.tests:
             used = cited(test.evidence_ids, f"test '{test.expected}'")
             if test.evidence_ids and not used & AT_RUNTIME:

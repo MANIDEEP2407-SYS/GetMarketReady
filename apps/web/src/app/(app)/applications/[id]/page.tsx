@@ -125,7 +125,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
           </ul>
           <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
             {hasCode
-              ? "The Network and Security agents read the source code. On live sites you have authorized and proven control of, the Security agent runs passive checks and the Functional agent runs your journeys in a browser. "
+              ? "The Network and Security agents read the source code. On live sites you have authorized and proven control of, the Security agent runs passive checks, the Functional agent runs your journeys in a browser and the Product agent measures pages. "
               : "With only a URL, the audit can check the live site and run journeys (once authorized and proven) but cannot map or scan code. "}
             {planned?.length
               ? `Not yet available: ${planned.map((c) => c.name.toLowerCase()).join(", ")}.`
@@ -135,7 +135,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
         <Panel
           title="Audits"
-          description="An audit runs three agents. Network maps endpoints, outbound calls, datastores and third parties from your source code. Security checks the code, its pinned dependencies and any authorized, verified live host. Functional opens that host in a browser and runs your journeys. Every result links to the evidence for it."
+          description="An audit runs four agents. Network maps endpoints, outbound calls, datastores and third parties from your source code. Security checks the code, its pinned dependencies and any authorized, verified live host. Functional opens that host in a browser and runs your journeys. Product measures its pages for accessibility, speed and phone layout. Every result links to the evidence for it."
           actions={
             can("edit") && (
               <StartAuditButton
@@ -219,7 +219,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
         <Panel
           title="Live checks"
-          description="Agents contact a live site only when you have authorized testing of its host and proven you control it. The Security agent's checks are passive and read-only: headers, TLS, cookies, CORS and two well-known exposed files. The Functional agent's browser can reach only that host. Without both steps, agents only read what you submit."
+          description="Agents contact a live site only when you have authorized testing of its host and proven you control it. The Security agent's checks are passive and read-only: headers, TLS, cookies, CORS and two well-known exposed files. The Functional and Product agents' browser can reach only that host. Without both steps, agents only read what you submit."
         >
           {consent.length > 0 && (
             <ul className="mb-5 divide-y divide-line border-b border-line">

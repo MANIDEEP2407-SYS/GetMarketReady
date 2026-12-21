@@ -263,6 +263,64 @@ export type Finding = {
   component_id: string | null;
   subject: string | null;
   evidence: Evidence[];
+  /** What the finding rests on. A model's opinion is always shown as one. */
+  basis: "measured" | "read_from_source" | "model_opinion";
+};
+
+export type PageTiming = {
+  ttfb_ms: number | null;
+  dom_ready_ms: number | null;
+  load_ms: number | null;
+  lcp_ms: number | null;
+  cls: number;
+  requests: number;
+  bytes: number;
+  overflow_px: number;
+  viewport_meta: boolean;
+};
+
+export type A11yViolation = {
+  id: string;
+  impact: "critical" | "serious" | "moderate" | "minor" | null;
+  help: string;
+  help_url: string;
+  tags: string[];
+  count: number;
+  nodes: { target: string; html: string }[];
+};
+
+export type PageMeasurement = {
+  id: string;
+  url: string;
+  final_url: string | null;
+  host: string;
+  status: "measured" | "blocked";
+  reason: string | null;
+  http_status: number | null;
+  desktop: Partial<PageTiming>;
+  mobile: Partial<PageTiming>;
+  violations: A11yViolation[];
+  blocked_hosts: string[];
+  evidence_id: string | null;
+  duration_ms: number | null;
+  files: string[];
+};
+
+export type FeatureClass = "essential" | "valuable" | "optional" | "redundant" | "unnecessary" | "harmful";
+
+export type FeatureAssessment = {
+  id: string;
+  requirement_id: string | null;
+  feature: string;
+  classification: FeatureClass;
+  rationale: string;
+  certainty: number;
+  needs_user_confirmation: boolean;
+  question: string | null;
+  evidence_id: string;
+  decision: "keep" | "remove" | "unsure" | null;
+  decided_at: string | null;
+  basis: "model_opinion";
 };
 
 export type RecentAudit = AuditSummary & { application_name: string; findings: number };

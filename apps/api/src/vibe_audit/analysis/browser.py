@@ -121,16 +121,22 @@ class Runner:
             self._pw.stop()
             self._proxy.__exit__(None, None, None)
 
+    def new_context(self, **options):
+        """A fresh context: no cookies or storage, service workers blocked, downloads refused."""
+        context = self._browser.new_context(
+            service_workers="block", accept_downloads=False, ignore_https_errors=False, **options
+        )
+        context.set_default_timeout(self.step_timeout_ms)
+        context.set_default_navigation_timeout(self.step_timeout_ms)
+        return context
+
     @property
     def refused(self) -> list[str]:
         return list(self._proxy.log.refused)
 
     def run(self, steps: list[Step]) -> JourneyRun:
         started = time.monotonic()
-        context = self._browser.new_context(
-            service_workers="block", accept_downloads=False, ignore_https_errors=False
-        )
-        context.set_default_timeout(self.step_timeout_ms)
+        context = self.new_context()
         context.tracing.start(screenshots=True, snapshots=True)
         # Only requests the page made are reported: the browser's own background traffic also goes
         # through the proxy (and is refused), but it says nothing about the application.

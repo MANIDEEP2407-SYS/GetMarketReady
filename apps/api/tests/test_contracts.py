@@ -57,6 +57,26 @@ def test_verified_needs_deterministic_evidence(methods):
         result(items, findings=[finding(*items)])
 
 
+def test_a_model_opinion_never_makes_a_finding_verified():
+    # Even next to a real measurement, citing a model's opinion keeps the finding a hypothesis.
+    measured, opinion = evidence("runtime_observation"), evidence("model_inference")
+    with pytest.raises(ValidationError, match="model's opinion"):
+        result([measured, opinion], findings=[finding(measured, opinion, observation="runtime")])
+    hypothesis = finding(
+        measured, opinion, observation="runtime", verification="hypothesis", confidence=0.6
+    )
+    assert result([measured, opinion], findings=[hypothesis]).findings
+
+
+def test_feature_assessments_cite_real_evidence():
+    base = {"feature": "f", "requirement_id": None, "rationale": "r", "certainty": 0.5}
+    stray = FeatureAssessment(
+        **base, classification="optional", needs_user_confirmation=False, evidence_ids=[uuid4()]
+    )
+    with pytest.raises(ValidationError, match="unknown evidence"):
+        result([], features=[stray])
+
+
 def test_static_evidence_cannot_claim_runtime_traffic():
     e = evidence("static_analysis")
     with pytest.raises(ValidationError, match="runtime observation"):

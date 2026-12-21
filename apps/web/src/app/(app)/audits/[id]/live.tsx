@@ -17,6 +17,7 @@ const STAGES = [
   ["security", "Security checks"],
   ["testing", "Live checks"],
   ["functional", "Journeys"],
+  ["product", "Pages"],
   ["reporting", "Recording"],
 ] as const;
 const ACTIVE = new Set(["queued", "running"]);

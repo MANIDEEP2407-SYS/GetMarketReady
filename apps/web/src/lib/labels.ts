@@ -112,3 +112,20 @@ export const testStatusTone = {
   blocked: "warn",
   not_tested: "neutral",
 } as const satisfies Record<TestStatus, string>;
+
+export const basisLabel = {
+  measured: "Measured",
+  read_from_source: "Read from source",
+  model_opinion: "Model opinion",
+} as const;
+
+export const featureClassLabel = {
+  essential: "Essential",
+  valuable: "Valuable",
+  optional: "Optional",
+  redundant: "Possibly redundant",
+  unnecessary: "Possibly unnecessary",
+  harmful: "Possibly harmful",
+} as const;
+
+export const decisionLabel = { keep: "Keep", remove: "Remove", unsure: "Not sure" } as const;

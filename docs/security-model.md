@@ -36,6 +36,8 @@ Active (payload-based) tests are not part of this version at all; they need a sa
 - Journeys drafted by a language model are never run until a person approves them.
 - Each run uses a fresh browser context with service workers blocked and downloads refused.
 
+**Page measurement (M5)** uses the same gates, runner and proxy. It only loads pages, so it also runs on production. It measures the submitted page and the pages approved journeys open, at most eight per audit. The language model sees page outlines and stated features under aliases, never addresses, ids or credentials. Its opinions are stored as `model_inference` evidence and can never make a finding confirmed (ADR 0007). Feature decisions are recorded and logged. They never change the application.
+
 Never permitted, with or without authorization: denial of service, destructive payloads, data exfiltration, or testing hosts outside the recorded scope.
 
 ## Known limits
@@ -47,4 +49,5 @@ Never permitted, with or without authorization: denial of service, destructive p
 - The worker runs submitted-source analysis in-process, without a sandbox. It only reads files as text and never executes them; anything that runs submitted code waits for the sandbox runner, which needs a container runtime this installation does not have.
 - Journey scripts store their test data (such as a test account's password) in plain text, visible to everyone in the workspace. The UI says to use test data only; encrypted test credentials are planned with M9's secret storage.
 - The Functional agent's browser runs the tested site's JavaScript inside the worker process, contained by Chromium's sandbox and the egress proxy. A shared deployment should run it in a separate container.
+- Page outlines sent to the language model include visible text such as headings and button labels. A page that shows personal data in those places would send it to the model provider; audit test environments with test data.
 - The certificate check opens its own TLS connection (outside the guarded HTTP client) but applies the same address rules to every resolved address.

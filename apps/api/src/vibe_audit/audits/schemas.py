@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, computed_field, field_validator
 
 
 class Orm(BaseModel):
@@ -154,3 +154,50 @@ class FindingOut(Orm):
     component_id: UUID | None
     subject: str | None
     evidence: list[EvidenceOut] = []
+
+    @computed_field
+    @property
+    def basis(self) -> Literal["model_opinion", "measured", "read_from_source"]:
+        """What the finding rests on. A model's opinion is labelled as such wherever it shows."""
+        methods = {e.method for e in self.evidence}
+        if "model_inference" in methods:
+            return "model_opinion"
+        if methods & {"runtime_observation", "test_execution"}:
+            return "measured"
+        return "read_from_source"
+
+
+class PageOut(Orm):
+    id: UUID
+    url: str
+    final_url: str | None
+    host: str
+    status: str
+    reason: str | None
+    http_status: int | None
+    desktop: dict[str, Any]
+    mobile: dict[str, Any]
+    violations: list[dict[str, Any]]
+    blocked_hosts: list[str]
+    evidence_id: UUID | None
+    duration_ms: int | None
+    files: list[str] = []
+
+
+class FeatureOut(Orm):
+    id: UUID
+    requirement_id: UUID | None
+    feature: str
+    classification: str
+    rationale: str
+    certainty: float
+    needs_user_confirmation: bool
+    question: str | None
+    evidence_id: UUID
+    decision: str | None
+    decided_at: datetime | None
+    basis: Literal["model_opinion"] = "model_opinion"
+
+
+class DecisionInput(BaseModel):
+    decision: Literal["keep", "remove", "unsure"]

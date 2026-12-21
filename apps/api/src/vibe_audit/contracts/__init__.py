@@ -1,6 +1,7 @@
 """Agent contracts. Schemas only: nothing here runs an agent. See docs/agent-contracts.md."""
 
 from vibe_audit.contracts.models import (
+    HYPOTHESIS_MAX_CONFIDENCE,
     AgentId,
     AgentResult,
     AgentTask,
@@ -21,6 +22,7 @@ from vibe_audit.contracts.models import (
 )
 
 __all__ = [
+    "HYPOTHESIS_MAX_CONFIDENCE",
     "AgentId",
     "AgentResult",
     "AgentTask",

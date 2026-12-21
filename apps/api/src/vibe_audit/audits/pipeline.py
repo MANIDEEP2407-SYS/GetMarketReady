@@ -35,6 +35,7 @@ from vibe_audit.audits.models import (
     FindingEvidence,
     FindingRecord,
 )
+from vibe_audit.audits.product import ProductAgent
 from vibe_audit.audits.security import SecurityAgent
 from vibe_audit.contracts import (
     AgentId,
@@ -63,7 +64,7 @@ from vibe_audit.storage.objects import ObjectStore, get_object_store
 log = logging.getLogger(__name__)
 
 JOB_KIND = "audit.run"
-CONFIG_VERSION = "m4.0"
+CONFIG_VERSION = "m5.0"
 READER = "vibe-audit/source-reader"
 CACHE_PREFIX = "repository-cache"
 
@@ -237,7 +238,8 @@ class Pipeline:
         # Files from an earlier attempt (journey traces, screenshots) go with its records.
         self.store.prune(f"audits/{audit.id}", 0)
         self.progress(
-            "Audit started. Three agents run in this version: Network, Security and Functional."
+            "Audit started. Four agents run in this version: Network, Security, Functional "
+            "and Product."
         )
 
         self.checkpoint("profiling")
@@ -274,10 +276,13 @@ class Pipeline:
         self.checkpoint("functional")
         FunctionalAgent(self).execute(audit.snapshot, audit.inputs or {})
 
+        self.checkpoint("product")
+        ProductAgent(self).execute(audit.snapshot, audit.inputs or {})
+
         self.checkpoint("reporting")
         self.progress(
-            "Audit complete. The Network, Security and Functional agents ran; product checks "
-            "were not performed.",
+            "Audit complete. The Network, Security, Functional and Product agents ran; nothing is "
+            "scored yet.",
         )
         self.finish("complete")
 
@@ -315,8 +320,9 @@ class Pipeline:
             kind, label = entry["kind"], entry["label"]
             if kind == "url":
                 notes.append(
-                    f"{label}: the Network agent reads source code only; the Security and "
-                    "Functional agents check live URLs that are authorized and verified."
+                    f"{label}: the Network agent reads source code only; the Security, "
+                    "Functional and Product agents check live URLs that are authorized and "
+                    "verified."
                 )
                 continue
             if kind == "document":

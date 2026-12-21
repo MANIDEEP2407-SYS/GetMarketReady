@@ -32,8 +32,8 @@ const agents = [
     tick: "bg-product",
     name: "Product",
     question: "Is it worth using?",
-    checks: "Accessibility, navigation, onboarding, features that overlap",
-    proof: "Measurements, kept separate from opinion",
+    checks: "Automated accessibility rules, speed and phone layout; with a language model, usability and feature-value opinions",
+    proof: "Measurements and screenshots, kept apart from a model's opinion",
   },
 ];
 
@@ -85,7 +85,8 @@ export default async function Landing() {
         <p className="mt-5 max-w-xl text-sm text-muted">
           In development: today the Network agent maps an application from its source code, the Security agent
           checks the code, its dependencies and, with your permission, the live site, and the Functional agent
-          runs the journeys you write in a browser. The product agent does not run yet, and nothing is scored.
+          runs the journeys you write in a browser. The Product agent measures accessibility rules, speed and phone
+          layout, and labels a language model&apos;s usability opinions as opinions. Nothing is scored yet.
         </p>
       </section>
 

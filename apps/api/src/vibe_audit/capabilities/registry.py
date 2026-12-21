@@ -86,6 +86,16 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         "reported as not tested",
         4,
     ),
+    (
+        "agent.product",
+        "audit",
+        "Product agent",
+        "Measures accessibility rules (axe-core), load timing and phone layout on the same "
+        "authorized, verified hosts; a language model's heuristic review and Feature Value "
+        "Analysis, when one is configured, are labelled as opinions, and every negative feature "
+        "judgement waits for your decision",
+        5,
+    ),
 ]
 
 PLANNED: list[tuple[str, Area, str, str, int]] = [
@@ -110,13 +120,6 @@ PLANNED: list[tuple[str, Area, str, str, int]] = [
         "Runtime network checks",
         "Captured traffic and passive TLS, header and CORS probes of the live site",
         3,
-    ),
-    (
-        "agent.product",
-        "audit",
-        "User and product agent",
-        "Accessibility, journeys and feature value",
-        5,
     ),
     (
         "chief",

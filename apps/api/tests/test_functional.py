@@ -236,8 +236,10 @@ def test_journeys_that_write_never_run_against_production(user, db, run_audit):
     for name in ("Sign in", "Add to cart", "Check out"):
         assert tests[name]["status"] == "not_tested"
         assert "production" in tests[name]["reason"]
+    # Nothing was submitted. (The Product agent still loads pages such as /checkout to measure
+    # them; loading a page is read-only.)
     assert not [r for r in requests if r[0] == "POST"]
-    assert ("GET", "/login") not in requests and ("GET", "/checkout") not in requests
+    assert ("GET", "/account") not in requests  # reached only by submitting the sign-in form
 
 
 @pytest.mark.parametrize(

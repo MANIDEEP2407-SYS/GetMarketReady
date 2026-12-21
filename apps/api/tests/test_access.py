@@ -103,7 +103,7 @@ def test_every_application_route_is_covered(app):
     assert actual == listed
 
 
-def audit_requests(audit_id, evidence_id, name="trace"):
+def audit_requests(audit_id, evidence_id, name="trace", feature_id="{feature_id}"):
     """Every route that takes an audit ID."""
     base = f"/audits/{audit_id}"
     return {
@@ -118,6 +118,14 @@ def audit_requests(audit_id, evidence_id, name="trace"):
             Permission.VIEW,
         ),
         "tests": ("GET", f"{base}/tests", {}, Permission.VIEW),
+        "pages": ("GET", f"{base}/pages", {}, Permission.VIEW),
+        "features": ("GET", f"{base}/features", {}, Permission.VIEW),
+        "decide": (
+            "POST",
+            f"{base}/features/{feature_id}/decision",
+            {"json": {"decision": "keep"}},
+            Permission.EDIT,
+        ),
         "requirements": ("GET", f"{base}/requirements", {}, Permission.VIEW),
         "cancel": ("POST", f"{base}/cancel", {}, Permission.EDIT),
     }
@@ -128,7 +136,7 @@ def audit_target(user, run_audit, db):
     """A finished audit with evidence (one with a stored file), and the requests on it."""
     import io
 
-    from vibe_audit.audits.models import EvidenceRecord
+    from vibe_audit.audits.models import EvidenceRecord, FeatureAssessmentRecord
     from vibe_audit.storage.objects import get_object_store
 
     app_id = user.create_app()["id"]
@@ -141,8 +149,21 @@ def audit_target(user, run_audit, db):
     )
     record = db.get(EvidenceRecord, uuid.UUID(evidence_id))
     record.files = {"trace": {"key": stored.key, "bytes": stored.size, "sha256": stored.sha256}}
+    feature = FeatureAssessmentRecord(
+        workspace_id=record.workspace_id,
+        audit_id=record.audit_id,
+        agent_run_id=record.agent_run_id,
+        feature="Gift cards",
+        classification="unnecessary",
+        rationale="A model's opinion.",
+        certainty=0.6,
+        needs_user_confirmation=True,
+        question="Should it stay?",
+        evidence_id=record.id,
+    )
+    db.add(feature)
     db.commit()
-    return audit_id, audit_requests(audit_id, evidence_id)
+    return audit_id, audit_requests(audit_id, evidence_id, feature_id=feature.id)
 
 
 def test_every_audit_route_is_covered(app):

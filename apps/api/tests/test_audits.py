@@ -253,7 +253,12 @@ def test_a_retried_attempt_starts_clean(user, shop, run_audit, db):
     run_audit(audit_id)
     audit = user.get(f"/audits/{audit_id}").json()
     assert audit["state"] == "complete"
-    assert sorted(r["agent"] for r in audit["runs"]) == ["functional", "network", "security"]
+    assert sorted(r["agent"] for r in audit["runs"]) == [
+        "functional",
+        "network",
+        "product",
+        "security",
+    ]
     assert audit["counts"]["components"] == len(EXPECTED_COMPONENTS)
 
 
