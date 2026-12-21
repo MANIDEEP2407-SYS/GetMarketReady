@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Brand } from "@/components/brand";
 import { Nav, SignOut } from "@/components/nav";
 import { getMe } from "@/lib/api";
@@ -29,7 +31,19 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </div>
       </div>
       <main id="content" tabIndex={-1} className="min-w-0 px-4 py-8 outline-none sm:px-8">
-        <div className="mx-auto max-w-5xl">{children}</div>
+        <div className="mx-auto max-w-5xl">
+          {me.must_verify_email && (
+            <p className="mb-6 rounded-md border border-line-strong p-3 text-sm">
+              Confirm your email address to authorize testing of a live site. The link is in your inbox; you can send
+              another from your{" "}
+              <Link href="/account" className="text-accent underline underline-offset-4">
+                account page
+              </Link>
+              .
+            </p>
+          )}
+          {children}
+        </div>
       </main>
     </div>
   );

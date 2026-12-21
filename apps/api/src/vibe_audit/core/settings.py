@@ -37,6 +37,24 @@ class Settings(BaseSettings):
     login_max_per_ip: int = 40
     login_max_per_email: int = 100
     registrations_max_per_ip: int = 20
+    mfa_max_failures_per_day: int = 20
+    mail_max_per_ip: int = 20
+    mail_max_per_address: int = 4
+
+    # Outgoing mail: "folder" writes .eml files, for development.
+    mail_driver: Literal["none", "folder", "smtp"] = "none"
+    mail_folder: Path = Path(".data/mail")
+    mail_from: str = "Vibe Audit AI <no-reply@localhost>"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    # Where links in mail point. Defaults to the first allowed origin.
+    public_url: str | None = None
+    # Whether testing authorizations and invitations need a confirmed address. By default they do
+    # when real mail is configured.
+    require_verified_email: bool | None = None
 
     max_archive_bytes: int = 50 * MB
     max_document_bytes: int = 10 * MB
@@ -98,6 +116,16 @@ class Settings(BaseSettings):
     improvement_max_findings: int = 25
 
     @property
+    def web_url(self) -> str:
+        return (self.public_url or self.allowed_origins[0]).rstrip("/")
+
+    @property
+    def verified_email_required(self) -> bool:
+        if self.require_verified_email is None:
+            return self.mail_driver == "smtp"
+        return self.require_verified_email
+
+    @property
     def secure_cookies(self) -> bool:
         return self.environment == "production"
 
@@ -118,6 +146,13 @@ class Settings(BaseSettings):
             raise ValueError("production needs encryption_keys")
         if self.storage_driver == "s3" and not self.s3_bucket:
             raise ValueError("the s3 storage driver needs s3_bucket")
+        if self.mail_driver == "smtp" and not self.smtp_host:
+            raise ValueError("the smtp mail driver needs smtp_host")
+        if self.environment == "production":
+            if self.mail_driver == "folder" or self.smtp_security == "none":
+                raise ValueError("production mail must use smtp with starttls or tls")
+            if self.public_url and not self.public_url.startswith("https://"):
+                raise ValueError("production public_url must be https")
         return self
 
 

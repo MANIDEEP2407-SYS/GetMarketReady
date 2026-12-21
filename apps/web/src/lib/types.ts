@@ -10,6 +10,24 @@ export type Me = {
   workspace_name: string;
   role: string;
   permissions: Permission[];
+  must_verify_email: boolean;
+};
+
+export type Account = {
+  email: string;
+  email_verified: boolean;
+  mail_available: boolean;
+  mfa_available: boolean;
+  mfa_enabled: boolean;
+  recovery_codes_left: number;
+  sessions: {
+    id: string;
+    created_at: string;
+    expires_at: string;
+    ip: string | null;
+    user_agent: string | null;
+    current: boolean;
+  }[];
 };
 
 export type SourceKind = "url" | "github" | "archive" | "document";

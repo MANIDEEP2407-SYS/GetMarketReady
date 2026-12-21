@@ -138,7 +138,7 @@ def test_malformed_keys_are_refused_without_repeating_them(text):
 
 def test_settings_require_keys_in_production_and_never_print_them():
     base = {"environment": "production", "database_url": "postgresql://u:hunter22@x"}
-    base |= {"allowed_origins": ["https://a.example"]}
+    base |= {"allowed_origins": ["https://a.example"], "mail_driver": "none"}
     with pytest.raises(ValidationError, match="needs encryption_keys"):
         Settings(_env_file=None, **base, encryption_keys=None)
     key = f"a:{new_key()}"

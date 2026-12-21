@@ -112,6 +112,8 @@ def main() -> None:
     os.environ.setdefault("VIBE_REGISTRATIONS_MAX_PER_IP", "1000")
     os.environ.setdefault("VIBE_STORAGE_ROOT", str(API_ROOT / ".data" / "objects"))
 
+    os.environ.setdefault("VIBE_MAIL_DRIVER", "folder")
+    os.environ.setdefault("VIBE_MAIL_FOLDER", str(API_ROOT / ".data" / "mail"))
     if "VIBE_ENCRYPTION_KEYS" not in os.environ:
         os.environ["VIBE_ENCRYPTION_KEYS"] = "dev:" + development_key(API_ROOT / ".data")
 

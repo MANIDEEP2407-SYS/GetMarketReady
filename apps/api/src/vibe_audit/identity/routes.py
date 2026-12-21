@@ -1,16 +1,16 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
-from sqlalchemy import func, select
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from vibe_audit.activity.service import record
 from vibe_audit.core.errors import AppError
-from vibe_audit.core.settings import Settings
+from vibe_audit.core.mail import Mail
+from vibe_audit.identity import service
 from vibe_audit.identity.access import (
     Caller,
     Config,
@@ -19,12 +19,12 @@ from vibe_audit.identity.access import (
     client_ip,
     current_caller,
 )
-from vibe_audit.identity.models import LoginAttempt, Membership, Role, User, UserSession, Workspace
-from vibe_audit.identity.security import digest, hash_password, new_session_token, verify_password
+from vibe_audit.identity.account import send_verification
+from vibe_audit.identity.models import LoginAttempt, Membership, Role, User, Workspace
+from vibe_audit.identity.security import hash_password, verify_password
+from vibe_audit.identity.service import Email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-Email = Annotated[EmailStr, AfterValidator(str.lower)]
 
 
 class Registration(BaseModel):
@@ -38,6 +38,7 @@ class Registration(BaseModel):
 class Credentials(BaseModel):
     email: Email
     password: Annotated[str, Field(min_length=1, max_length=128)]
+    code: Annotated[str, Field(max_length=20)] | None = None
 
 
 class Me(BaseModel):
@@ -48,56 +49,25 @@ class Me(BaseModel):
     workspace_name: str
     role: str
     permissions: list[str]
-
-
-def _count(db: Session, settings: Settings, *conditions) -> int:
-    since = datetime.now(UTC) - timedelta(minutes=settings.login_window_minutes)
-    query = select(func.count()).select_from(LoginAttempt)
-    return db.scalar(query.where(LoginAttempt.at > since, *conditions)) or 0
-
-
-def _too_many() -> AppError:
-    return AppError(429, "too_many_attempts", "Too many attempts. Wait 15 minutes and try again.")
-
-
-def _start_session(db: Session, settings: Settings, response: Response, user: User) -> None:
-    token = new_session_token()
-    lifetime = timedelta(days=settings.session_days)
-    db.add(
-        UserSession(
-            user_id=user.id, token_hash=digest(token), expires_at=datetime.now(UTC) + lifetime
-        )
-    )
-    response.set_cookie(
-        settings.session_cookie,
-        token,
-        max_age=int(lifetime.total_seconds()),
-        httponly=True,
-        secure=settings.secure_cookies,
-        samesite="lax",
-        path="/",
-    )
-
-
-def _home_workspace(db: Session, user_id: UUID) -> UUID | None:
-    return db.scalar(
-        select(Membership.workspace_id)
-        .where(Membership.user_id == user_id)
-        .order_by(Membership.created_at, Membership.workspace_id)
-        .limit(1)
-    )
+    must_verify_email: bool
 
 
 @router.post("/register", status_code=201)
 def register(
-    body: Registration, request: Request, response: Response, db: Db, settings: Config
+    body: Registration,
+    request: Request,
+    response: Response,
+    tasks: BackgroundTasks,
+    db: Db,
+    settings: Config,
+    mailer: Mail,
 ) -> dict[str, UUID]:
     ip = client_ip(request)
-    recent = _count(db, settings, LoginAttempt.kind == "register", LoginAttempt.ip == ip)
+    recent = service.attempts(db, settings, LoginAttempt.kind == "register", LoginAttempt.ip == ip)
     if recent >= settings.registrations_max_per_ip:
-        raise _too_many()
+        raise service.too_many()
     # Committed separately, so that rejected registrations also count.
-    db.add(LoginAttempt(kind="register", email_hash=digest(body.email), ip=ip))
+    service.note_attempt(db, "register", body.email, ip)
     db.commit()
 
     user = User(
@@ -118,7 +88,7 @@ def register(
     db.add(workspace)
     db.flush()
     db.add(Membership(workspace_id=workspace.id, user_id=user.id, role=Role.OWNER))
-    _start_session(db, settings, response, user)
+    service.start_session(db, settings, request, response, user)
     record(
         db,
         "account.registered",
@@ -128,6 +98,8 @@ def register(
         ip=ip,
     )
     db.commit()
+    if mailer:
+        tasks.add_task(send_verification, mailer, settings, user.email)
     return {"id": user.id}
 
 
@@ -135,39 +107,31 @@ def register(
 def login(
     body: Credentials, request: Request, response: Response, db: Db, settings: Config
 ) -> dict[str, UUID]:
-    ip, email_hash = client_ip(request), digest(body.email)
-    failed = LoginAttempt.kind == "login_failed"
-    same_email, same_ip = LoginAttempt.email_hash == email_hash, LoginAttempt.ip == ip
-    if (
-        _count(db, settings, failed, same_email, same_ip) >= settings.login_max_per_email_and_ip
-        or _count(db, settings, failed, same_ip) >= settings.login_max_per_ip
-        or _count(db, settings, failed, same_email) >= settings.login_max_per_email
-    ):
-        raise _too_many()
-
+    """Password first, then, if two-step sign-in is on, a code sent with the same credentials. No
+    half-signed-in state is kept between the two."""
+    ip = client_ip(request)
+    service.check_login_limits(db, settings, body.email, ip)
     user = db.scalar(select(User).where(User.email == body.email))
     if not verify_password(user.password_hash if user else None, body.password) or user is None:
-        db.add(LoginAttempt(kind="login_failed", email_hash=email_hash, ip=ip))
+        service.note_attempt(db, "login_failed", body.email, ip)
         if user:
             record(
                 db,
                 "session.failed",
-                workspace_id=_home_workspace(db, user.id),
+                workspace_id=service.home_workspace(db, user.id),
                 actor_email=user.email,
                 ip=ip,
             )
         db.commit()
         raise AppError(401, "bad_credentials", "Email or password is incorrect.")
 
-    _start_session(db, settings, response, user)
-    record(
-        db,
-        "session.started",
-        workspace_id=_home_workspace(db, user.id),
-        actor_id=user.id,
-        actor_email=user.email,
-        ip=ip,
-    )
+    method = {}
+    if user.totp_enabled_at:
+        if not body.code:
+            raise AppError(401, "code_required", "Enter the code from your authenticator app.")
+        method = {"second_step": service.check_second_step(db, settings, user, body.code, ip)}
+    service.start_session(db, settings, request, response, user)
+    service.log_account(db, "session.started", user, ip, **method)
     db.commit()
     return {"id": user.id}
 
@@ -186,7 +150,7 @@ def logout(response: Response, session: CurrentSession, db: Db, settings: Config
 
 
 @router.get("/me")
-def me(caller: Annotated[Caller, Depends(current_caller)]) -> Me:
+def me(caller: Annotated[Caller, Depends(current_caller)], settings: Config) -> Me:
     return Me(
         id=caller.user.id,
         email=caller.user.email,
@@ -195,4 +159,6 @@ def me(caller: Annotated[Caller, Depends(current_caller)]) -> Me:
         workspace_name=caller.workspace_name,
         role=caller.role,
         permissions=sorted(caller.permissions),
+        must_verify_email=settings.verified_email_required
+        and caller.user.email_verified_at is None,
     )

@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, AppWindow, Hammer, LayoutDashboard, LogOut, Map } from "lucide-react";
+import { Activity, AppWindow, CircleUser, Hammer, LayoutDashboard, LogOut, Map } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -13,6 +13,7 @@ const items = [
   { href: "/builder", label: "Builder", icon: Hammer },
   { href: "/activity", label: "Activity", icon: Activity },
   { href: "/roadmap", label: "Roadmap", icon: Map },
+  { href: "/account", label: "Account", icon: CircleUser },
 ];
 
 export function Nav() {

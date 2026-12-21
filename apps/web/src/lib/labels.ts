@@ -24,7 +24,21 @@ export function describeEvent({ action, detail }: ActivityEvent): string {
     case "account.registered":
       return "Created the account";
     case "session.started":
-      return "Signed in";
+      return detail.second_step === "recovery_code" ? "Signed in with a recovery code" : "Signed in";
+    case "account.email_verified":
+      return "Confirmed the email address";
+    case "account.password_reset":
+      return "Reset the password by email";
+    case "account.password_changed":
+      return "Changed the password";
+    case "account.sessions_ended":
+      return "Signed out the other devices";
+    case "account.mfa_enabled":
+      return "Turned on two-step sign-in";
+    case "account.mfa_disabled":
+      return "Turned off two-step sign-in";
+    case "account.recovery_codes_replaced":
+      return "Replaced the recovery codes";
     case "session.failed":
       return "Failed sign-in attempt";
     case "application.created":

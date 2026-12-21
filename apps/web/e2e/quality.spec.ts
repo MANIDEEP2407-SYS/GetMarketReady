@@ -16,7 +16,7 @@ async function check(page: Page, name: string) {
 }
 
 test("public pages", async ({ page }) => {
-  for (const path of ["/", "/roadmap", "/sign-in", "/sign-up"]) {
+  for (const path of ["/", "/roadmap", "/sign-in", "/sign-up", "/forgot-password", "/verify-email", "/reset-password"]) {
     await page.goto(path);
     await check(page, path);
   }
@@ -29,7 +29,7 @@ test("signed-in pages", async ({ page }) => {
   await page.getByRole("button", { name: "Add URL" }).click();
   await expect(page.getByText("not visited yet")).toBeVisible();
   await check(page, "application");
-  for (const path of ["/dashboard", "/applications", "/applications/new", "/activity"]) {
+  for (const path of ["/dashboard", "/applications", "/applications/new", "/activity", "/account"]) {
     await page.goto(path);
     await check(page, path);
   }

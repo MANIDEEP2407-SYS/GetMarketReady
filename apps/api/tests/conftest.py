@@ -19,6 +19,8 @@ os.environ.update(
     VIBE_STORAGE_ROOT=tempfile.mkdtemp(prefix="vibe-test-objects-"),
     VIBE_ARGON2_TIME_COST="1",
     VIBE_ARGON2_MEMORY_KIB="1024",
+    VIBE_MAIL_DRIVER="folder",
+    VIBE_MAIL_FOLDER=tempfile.mkdtemp(prefix="vibe-test-mail-"),
     VIBE_ENCRYPTION_KEYS="test:" + base64.b64encode(b"k" * 32).decode(),
 )
 
@@ -145,6 +147,21 @@ def user(client):
 def stored_files():
     root = Path(os.environ["VIBE_STORAGE_ROOT"])
     return lambda: {p.name for p in root.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def mailbox():
+    """The messages sent to an address, oldest first."""
+    from email import message_from_bytes, policy
+
+    def read(address):
+        paths = sorted(
+            Path(os.environ["VIBE_MAIL_FOLDER"]).glob("*.eml"), key=lambda p: p.stat().st_mtime_ns
+        )
+        messages = [message_from_bytes(p.read_bytes(), policy=policy.default) for p in paths]
+        return [m for m in messages if m["To"] == address]
+
+    return read
 
 
 class FakeProvider:

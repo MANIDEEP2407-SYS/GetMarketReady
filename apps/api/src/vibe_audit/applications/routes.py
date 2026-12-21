@@ -47,6 +47,7 @@ from vibe_audit.identity.access import (
     Config,
     Db,
 )
+from vibe_audit.identity.service import require_verified_email
 from vibe_audit.net.guarded import Prober, make_prober
 from vibe_audit.storage.objects import ObjectStore, get_object_store
 
@@ -308,8 +309,13 @@ def delete_source(
 
 @router.post("/{application_id}/authorizations", status_code=201)
 def authorize_testing(
-    application_id: UUID, body: AuthorizationInput, caller: CanAuthorize, db: Db
+    application_id: UUID,
+    body: AuthorizationInput,
+    caller: CanAuthorize,
+    db: Db,
+    settings: Config,
 ) -> AuthorizationOut:
+    require_verified_email(caller.user, settings)
     application = _load(db, caller, application_id, lock=True)
     if body.statement_version != STATEMENT_VERSION:
         raise AppError(409, "statement_changed", "The statement has changed. Reload and read it.")
