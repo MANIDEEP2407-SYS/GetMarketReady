@@ -2,36 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { createApplication, signUp } from "./helpers";
-
-/** A ZIP with one uncompressed file, built by hand to avoid a dependency. */
-function zip(name: string, content: Buffer): Buffer {
-  let crc = ~0;
-  for (const byte of content) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-  }
-  const meta = Buffer.alloc(26);
-  meta.writeUInt16LE(20, 0);
-  meta.writeUInt32LE(~crc >>> 0, 10);
-  meta.writeUInt32LE(content.length, 14);
-  meta.writeUInt32LE(content.length, 18);
-  meta.writeUInt16LE(name.length, 22);
-  const local = Buffer.concat([Buffer.from("PK\x03\x04"), meta, Buffer.from(name)]);
-  const central = Buffer.concat([
-    Buffer.from("PK\x01\x02\x14\x00"),
-    meta,
-    Buffer.alloc(14),
-    Buffer.from(name),
-  ]);
-  const end = Buffer.alloc(22);
-  end.write("PK\x05\x06");
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(central.length, 12);
-  end.writeUInt32LE(local.length + content.length, 16);
-  return Buffer.concat([local, content, central, end]);
-}
+import { createApplication, signUp, zip } from "./helpers";
 
 test("submit a URL, authorize testing, then remove the URL", async ({ page }) => {
   await signUp(page);
@@ -73,7 +44,7 @@ test("upload an archive close to the size limit", async ({ page }) => {
   await upload.click();
   await expect(file).toHaveAccessibleDescription(/not a readable ZIP/);
 
-  const buffer = zip("assets/data.bin", randomBytes(48 * 1024 * 1024));
+  const buffer = zip({ "assets/data.bin": randomBytes(48 * 1024 * 1024) });
   await file.setInputFiles({ name: "code.zip", mimeType: "application/zip", buffer });
   await upload.click();
   await expect(page.getByText(/1 file · 48\.0 MB compressed · 1 \.bin/)).toBeVisible();

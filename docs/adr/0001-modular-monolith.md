@@ -1,6 +1,6 @@
 # ADR 0001: Modular monolith, with the queue deferred to Milestone 2
 
-**Status:** accepted, 2026-12-21
+**Status:** accepted, 2026-12-21. The queue decision is replaced by [ADR 0004](0004-postgres-job-queue.md).
 
 **Context.** The brief asks for FastAPI, PostgreSQL, Redis and Celery in a modular monolith. Milestone 1 has no work that outlives a request.
 

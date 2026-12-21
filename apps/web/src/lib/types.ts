@@ -87,3 +87,118 @@ export type Capability = {
   status: "available" | "planned";
   milestone: number;
 };
+
+export type AuditState = "queued" | "running" | "complete" | "failed" | "cancelled";
+
+export type AuditSummary = {
+  id: string;
+  application_id: string;
+  state: AuditState;
+  stage: string | null;
+  trigger: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+};
+
+export type CoverageItem = { check: string; performed: boolean; reason: string | null };
+
+export type AgentRun = {
+  id: string;
+  agent: string;
+  state: string;
+  attempt: number;
+  coverage: CoverageItem[];
+  interpretation: {
+    method: "model_inference";
+    summary: string;
+    components: Record<string, string>;
+    dropped_unknown_ids: number;
+  } | null;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+export type ProgressEntry = { id: number; agent: string | null; level: "info" | "warn" | "error"; message: string; at: string };
+
+export type SourceProfile = {
+  source: string;
+  commit_sha: string | null;
+  archive_sha256: string;
+  files: { files_total: number; files_read: number; stopped_at_limit: boolean };
+  services: { root: string; name: string; manifests: string[]; frameworks: string[]; dependency_count: number }[];
+  prisma_provider: string | null;
+  unreadable_manifests: string[];
+};
+
+export type AuditDetail = AuditSummary & {
+  application_name: string;
+  snapshot: { source_id: string; kind: SourceKind; label: string; sha256: string | null; commit_sha: string | null }[];
+  profile: { sources: SourceProfile[] } | null;
+  budget: { max_seconds?: number; model_usd?: number };
+  config_version: string;
+  cancel_requested: boolean;
+  runs: AgentRun[];
+  progress: ProgressEntry[];
+  counts: { components: number; connections: number; findings: number; model_calls: number; model_cost_usd: number };
+};
+
+export type Location = { source: string; path: string; line: number; excerpt: string };
+
+export type Evidence = {
+  id: string;
+  method: "static_analysis" | "runtime_observation" | "test_execution" | "model_inference";
+  tool: string;
+  tool_version: string | null;
+  summary: string;
+  locations: Location[];
+  sha256: string;
+  captured_at: string;
+};
+
+export type ComponentKind = "page" | "service" | "endpoint" | "datastore" | "external";
+
+export type MapComponent = {
+  id: string;
+  key: string;
+  kind: ComponentKind;
+  name: string;
+  service: string | null;
+  observed: "static" | "runtime";
+  detail: Record<string, unknown>;
+  evidence_id: string;
+};
+
+export type MapEdge = {
+  id: string;
+  source_id: string;
+  target_id: string;
+  kind: "calls" | "uses" | "calls_external";
+  observed: "static" | "runtime";
+  detail: Record<string, unknown>;
+  evidence_id: string;
+};
+
+export type ArchitectureMap = { components: MapComponent[]; edges: MapEdge[]; evidence: Record<string, Evidence> };
+
+export type Severity = "critical" | "high" | "medium" | "low" | "informational";
+
+export type Finding = {
+  id: string;
+  agent: string;
+  rule: string;
+  title: string;
+  description: string;
+  impact: string;
+  recommendation: string;
+  severity: Severity;
+  verification: "verified" | "hypothesis" | "disputed" | "refuted";
+  confidence: number;
+  observation: "static" | "runtime";
+  component_id: string | null;
+  evidence: Evidence[];
+};
+
+export type RecentAudit = AuditSummary & { application_name: string; findings: number };

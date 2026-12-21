@@ -17,7 +17,9 @@ def test_health_and_headers(client):
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
-def test_only_milestone_one_is_advertised_as_available(client):
+def test_only_finished_milestones_are_advertised_as_available(client):
     capabilities = client().get("/capabilities").json()
-    assert {c["milestone"] for c in capabilities if c["status"] == "available"} == {1}
-    assert all(c["milestone"] > 1 for c in capabilities if c["status"] == "planned")
+    assert {c["milestone"] for c in capabilities if c["status"] == "available"} == {1, 2}
+    assert all(c["milestone"] >= 2 for c in capabilities if c["status"] == "planned")
+    planned = {c["id"] for c in capabilities if c["status"] == "planned"}
+    assert {"agent.security", "agent.functional", "agent.product", "git.app"} <= planned

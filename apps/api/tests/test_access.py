@@ -36,6 +36,8 @@ def requests_for(app_id, source_id, auth_id, version):
         "add url": ("POST", f"{base}/sources/url", url, edit),
         "add github": ("POST", f"{base}/sources/github", repo, edit),
         "upload": ("POST", f"{base}/sources/upload", archive, edit),
+        "start audit": ("POST", f"{base}/audits", {}, edit),
+        "list audits": ("GET", f"{base}/audits", {}, Permission.VIEW),
         "authorize": ("POST", f"{base}/authorizations", grant, consent),
         "revoke": ("POST", f"{base}/authorizations/{auth_id}/revoke", {}, consent),
         "delete source": ("DELETE", f"{base}/sources/{source_id}", {}, edit),
@@ -72,6 +74,77 @@ def test_every_application_route_is_covered(app):
         if "{application_id}" in path
     }
     assert actual == listed
+
+
+def audit_requests(audit_id, evidence_id):
+    """Every route that takes an audit ID."""
+    base = f"/audits/{audit_id}"
+    return {
+        "get": ("GET", base, {}, Permission.VIEW),
+        "map": ("GET", f"{base}/map", {}, Permission.VIEW),
+        "findings": ("GET", f"{base}/findings", {}, Permission.VIEW),
+        "evidence": ("GET", f"{base}/evidence/{evidence_id}", {}, Permission.VIEW),
+        "cancel": ("POST", f"{base}/cancel", {}, Permission.EDIT),
+    }
+
+
+@pytest.fixture
+def audit_target(user, run_audit):
+    """A finished audit with evidence, and the requests that read or change it."""
+    app_id = user.create_app()["id"]
+    user.upload(app_id, make_zip({"server.js": b'app.get("/health", ok);\n'}))
+    audit_id = user.post(f"/applications/{app_id}/audits").json()["id"]
+    run_audit(audit_id)
+    evidence_id = user.get(f"/audits/{audit_id}/map").json()["components"][0]["evidence_id"]
+    return audit_id, audit_requests(audit_id, evidence_id)
+
+
+def test_every_audit_route_is_covered(app):
+    listed = {(m, p) for m, p, _, _ in audit_requests("{audit_id}", "{evidence_id}").values()}
+    actual = {
+        (method.upper(), path.removeprefix("/api/v1"))
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
+        if "{audit_id}" in path
+    }
+    assert actual == listed
+
+
+def test_outsiders_cannot_reach_audits(user, audit_target, client):
+    audit_id, requests = audit_target
+    outsider = client().register()
+    for name, request in requests.items():
+        assert send(outsider, request).status_code == 404, name
+    assert outsider.get("/audits").json() == []
+    assert [a["id"] for a in user.get("/audits").json()] == [audit_id]
+    assert client().register().get(f"/audits/{audit_id}").status_code == 404
+    assert send(client(), requests["get"]).status_code == 401
+
+
+@pytest.mark.parametrize("role", ["viewer", "member"])
+def test_audit_roles(role, user, audit_target, client, db):
+    workspace = uuid.UUID(user.get("/auth/me").json()["workspace_id"])
+    colleague = client().register()
+    colleague_id = db.scalar(select(User.id).where(User.email == colleague.email))
+    db.add(Membership(workspace_id=workspace, user_id=colleague_id, role=role))
+    db.commit()
+    colleague.http.headers["X-Workspace-Id"] = str(workspace)
+    for name, request in audit_target[1].items():
+        status = send(colleague, request).status_code
+        if request[3] in ALLOWED[role]:
+            assert status not in (401, 403, 404), f"{role} should be able to {name}"
+        else:
+            assert status == 403, f"{role} should not be able to {name}"
+
+
+def test_evidence_of_another_audit_is_not_found(user, audit_target, run_audit):
+    audit_id, _ = audit_target
+    other_app = user.create_app()["id"]
+    user.upload(other_app, make_zip({"server.js": b'app.get("/x", ok);\n'}))
+    other = user.post(f"/applications/{other_app}/audits").json()["id"]
+    run_audit(other)
+    evidence = user.get(f"/audits/{other}/map").json()["components"][0]["evidence_id"]
+    assert user.get(f"/audits/{audit_id}/evidence/{evidence}").status_code == 404
 
 
 def test_outsiders_get_404_everywhere_and_change_nothing(user, target, client):

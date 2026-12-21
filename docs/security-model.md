@@ -10,7 +10,10 @@
 | Roles | Privilege escalation | One permission table, enforced by a route dependency | M1 |
 | Uploads | Zip bombs, path traversal, symlinks | Size caps before parsing; central directory cap; entry, ratio and total-size limits; nothing is extracted in the API process | M1 |
 | Audit log | Tampering | Database trigger rejects UPDATE, DELETE and TRUNCATE on `audit_events` | M1 |
-| Outbound requests | SSRF | M1 makes outbound calls only to `api.github.com`. Target URLs are validated but never fetched. Fetching (M2) must resolve, check and pin the address at connection time, and recheck each redirect | M1 / M2 |
+| Outbound requests | SSRF | The platform calls only `api.github.com` (M1) and `codeload.github.com` (M2, archive download). Redirects are followed by hand and only to those HTTPS hosts; downloads are size-capped while streaming. Target URLs are validated but never fetched. Fetching (M3) must resolve, check and pin the address at connection time, and recheck each redirect | M1 / M2 |
+| Submitted source | Secrets reaching storage or a model; zip bombs; prompt injection | Archives are read in memory with per-file (1 MB) and total (200 MB) limits, never extracted to disk; credential files (`.env`, `.npmrc`, keys) are never read; excerpts and model payloads pass through a secret redactor; model input is wrapped as untrusted data and the model cannot add findings or components. Redaction is pattern-based and will miss unusual secret formats | M2 |
+| Audit data | Cross-tenant access, or citing another audit's evidence | Every audit route filters by workspace; evidence, components and edges reference each other through composite FKs that include the audit ID | M2 |
+| Model spend | Runaway cost | Per-audit budget checked before each call with a worst-case estimate; off by default | M2 |
 | Third-party credentials | Disclosure | No credentials are accepted yet. From M2: envelope encryption, values write-only over the API, never included in prompts | planned |
 | Submitted code | Sandbox escape, network pivot | Rootless containers, read-only root, no host mounts, dropped capabilities, seccomp, CPU/memory/time limits, default-deny egress; gVisor or microVM for shared hosting | planned M3 |
 
@@ -23,9 +26,10 @@ Recording consent is not proof of control. Two gates apply, and both are require
 
 Never permitted, with or without authorization: denial of service, destructive payloads, data exfiltration, or testing hosts outside the recorded scope.
 
-## Known limits in M1
+## Known limits
 
 - Uploaded files are stored unencrypted on the API host's disk. Use volume encryption until the S3 driver with server-side encryption lands in M9.
 - Registration reveals whether an email is already registered. Closing that needs email verification, planned for M9.
 - There is no password reset or MFA yet (M9).
 - The development database created by `vibe_audit.dev` trusts local connections. It must never be used outside a developer machine.
+- The worker runs submitted-source analysis in-process, without a sandbox. M2 only reads files as text and never executes them; anything that runs submitted code waits for the M3 sandbox.

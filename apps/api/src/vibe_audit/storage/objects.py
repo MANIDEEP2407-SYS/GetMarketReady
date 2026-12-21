@@ -23,6 +23,7 @@ class StoredObject:
 class ObjectStore(Protocol):
     def put(self, key: str, data: BinaryIO) -> StoredObject: ...
     def delete(self, key: str) -> None: ...
+    def open(self, key: str) -> BinaryIO: ...
 
 
 class LocalObjectStore:
@@ -53,6 +54,10 @@ class LocalObjectStore:
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+    def open(self, key: str) -> BinaryIO:
+        """Raises FileNotFoundError if the object was deleted."""
+        return self._path(key).open("rb")
 
 
 @lru_cache

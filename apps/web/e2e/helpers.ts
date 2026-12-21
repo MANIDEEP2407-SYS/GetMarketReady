@@ -23,3 +23,42 @@ export async function createApplication(page: Page, name = "Corner Shop") {
   await page.getByRole("button", { name: "Save and add a source" }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
+
+function crc32(content: Buffer): number {
+  let crc = ~0;
+  for (const byte of content) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return ~crc >>> 0;
+}
+
+/** A ZIP of uncompressed files, built by hand to avoid a dependency. */
+export function zip(files: Record<string, Buffer | string>): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, value] of Object.entries(files)) {
+    const content = Buffer.isBuffer(value) ? value : Buffer.from(value);
+    const meta = Buffer.alloc(26);
+    meta.writeUInt16LE(20, 0);
+    meta.writeUInt32LE(crc32(content), 10);
+    meta.writeUInt32LE(content.length, 14);
+    meta.writeUInt32LE(content.length, 18);
+    meta.writeUInt16LE(Buffer.byteLength(name), 22);
+    const local = Buffer.concat([Buffer.from("PK\x03\x04"), meta, Buffer.from(name), content]);
+    const position = Buffer.alloc(14);
+    position.writeUInt32LE(offset, 10);
+    centrals.push(Buffer.concat([Buffer.from("PK\x01\x02\x14\x00"), meta, position, Buffer.from(name)]));
+    locals.push(local);
+    offset += local.length;
+  }
+  const central = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.write("PK\x05\x06");
+  end.writeUInt16LE(centrals.length, 8);
+  end.writeUInt16LE(centrals.length, 10);
+  end.writeUInt32LE(central.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, central, end]);
+}

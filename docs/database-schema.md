@@ -28,20 +28,41 @@ erDiagram
 | `audit_events` | Append-only platform log | Trigger rejects changes; no FKs, so entries outlive their subjects |
 | `login_attempts` | Throttling | Email stored as a hash |
 
+## Implemented in Milestone 2
+
+```mermaid
+erDiagram
+  applications ||--o{ audits : has
+  audits ||--o{ agent_runs : runs
+  audits ||--o{ audit_progress : logs
+  audits ||--o{ evidence : holds
+  audits ||--o{ components : maps
+  components ||--o{ component_edges : connects
+  audits ||--o{ findings : reports
+  findings ||--o{ finding_evidence : cites
+  evidence ||--o{ finding_evidence : supports
+  audits ||--o{ model_calls : spends
+```
+
+| Table | Purpose | Notable constraints |
+|---|---|---|
+| `jobs` | Work queue | Claimed with `FOR UPDATE SKIP LOCKED`; lease (`locked_until`), attempts, backoff (`run_after`) |
+| `audits` | One run over a snapshot of the application's sources | Composite FK (application, workspace); partial unique index allows one queued or running audit per application; budget and config version stored |
+| `agent_runs` | One agent's attempt | Coverage (what was and was not checked, with reasons) and the model interpretation kept apart |
+| `audit_progress` | Progress messages shown live | |
+| `evidence` | What a tool read or ran | Method, tool and version, file locations with redacted excerpts, SHA-256; unique (id, audit_id) |
+| `components`, `component_edges` | Architecture map | Every row has a NOT NULL `evidence_id`, with a composite FK (evidence_id, audit_id) so it can only cite evidence from its own audit; `observed` is static in M2 |
+| `findings`, `finding_evidence` | Findings and the evidence behind them | Fingerprint unique per audit; severity, verification and confidence checked by the database as well as by the contract |
+| `model_calls` | Every language model call | Tokens, cost, status; survives the deletion of a retried run so spend keeps counting |
+
 ## Planned
 
 Created in the milestone that first writes to them, so there are no empty tables implying features that do not exist.
 
 | Table | Key columns | Milestone |
 |---|---|---|
-| `audits` | application_id, source_snapshot, trigger, state, budget, config_version | M2 |
-| `agent_runs` | audit_id, agent, state, attempt, started_at, finished_at, usage, error | M2 |
-| `agent_tasks` | agent_run_id, kind, input, state, depends_on | M2 |
-| `evidence` | audit_id, method, tool, tool_version, command, storage_key, sha256, captured_at | M2 |
-| `components`, `component_edges` | audit_id, kind, name, file refs, observed (static or runtime) | M2 |
-| `findings` | audit_id, agent, fingerprint, severity, verification, confidence, component_id | M2 |
-| `finding_evidence` | finding_id, evidence_id, relation (supports or contradicts) | M2 |
-| `repositories`, `commits`, `pull_requests`, `feature_files` | provider, installation_id, sha, author, changed files | M2 / M6 |
+| `agent_tasks` | agent_run_id, kind, input, state, depends_on | M3 (when agents run in parallel) |
+| `repositories`, `commits`, `pull_requests`, `feature_files` | provider, installation_id, sha, author, changed files | G1 / M6 |
 | `test_cases`, `test_executions` | requirement_id, expected, status, evidence_id | M4 |
 | `feature_assessments` | requirement_id, classification, rationale, certainty | M5 |
 | `scores` | audit_id, dimension, value (nullable), coverage, rules_version, breakdown | M6 |
