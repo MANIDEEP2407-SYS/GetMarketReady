@@ -223,6 +223,8 @@ class FindingRecord(Base):
     __table_args__ = (
         _audit_fk("findings"),
         UniqueConstraint("audit_id", "fingerprint", name="uq_findings_audit_id_fingerprint"),
+        # Lets other tables require that a finding belongs to a given audit.
+        UniqueConstraint("id", "audit_id", name="uq_findings_id_audit_id"),
         CheckConstraint(
             "severity in ('critical','high','medium','low','informational')",
             name="severity_valid",

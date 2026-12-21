@@ -87,6 +87,14 @@ erDiagram
 | `builder_checkpoints` | One immutable version: number, kind (generated, change, restored), parent, request, summary, file manifest, storage key, SHA-256 and size of its archive, who asked | Composite FK (project_id, workspace_id) with cascade; unique (project_id, number); number >= 1; check `parent_unless_first`: only version 1 has no parent |
 | `model_calls.builder_project_id` | Charges a model call to a builder project instead of an audit | `audit_id` is now nullable; check `one_owner`: exactly one of audit_id and builder_project_id; composite FK to builder_projects |
 
+## Implemented in Milestone 8
+
+| Table or column | Purpose | Notable constraints |
+|---|---|---|
+| `improvement_cycles` | One round of fixing: the baseline audit, the approved fix request and the version it started from, the follow-up audit, and what else changed | Unique (application_id, number); partial unique index: one open cycle per application; the follow-up differs from the baseline; `completed_at` set only when complete; composite FKs keep both audits and the application in the workspace |
+| `improvement_findings` | Each chosen finding and its outcome (resolved, not_resolved, regressed, not_checked), a note, what the decision rests on, and the follow-up's findings and evidence | Composite FKs: the finding must belong to the cycle's baseline audit; an outcome needs a note and a decision time |
+| `findings` unique (id, audit_id) | Target of the foreign key above | |
+
 ## Planned
 
 Created in the milestone that first writes to them, so there are no empty tables implying features that do not exist.
@@ -95,8 +103,7 @@ Created in the milestone that first writes to them, so there are no empty tables
 |---|---|---|
 | `agent_tasks` | agent_run_id, kind, input, state, depends_on | M3 (when agents run in parallel) |
 | `repositories`, `commits`, `pull_requests`, `feature_files` | provider, installation_id, sha, author, changed files | G1 / M6 |
-| `recommendations` | finding_id, decision (accept, defer, dismiss), who and when; priority itself is computed from the finding | M8 |
+| `recommendations` | finding_id, decision (defer, dismiss), who and when; choosing a finding for a cycle is already recorded in `improvement_findings` | later |
 | `reports` | audit_id, format, storage_key, signature, for frozen copies shared outside the platform | later |
-| `improvement_cycles` | baseline_audit_id, followup_audit_id, finding outcomes | M8 |
 
 `findings.fingerprint` is a hash of (rule, normalised location, component). It deduplicates within an audit and links the same issue across audits and commits, which is what makes "introduced", "existing" and "resolved" computable.

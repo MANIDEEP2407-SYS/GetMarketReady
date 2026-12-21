@@ -12,7 +12,7 @@ from vibe_audit.identity.access import Permission
 from vibe_audit.identity.models import Membership, User
 
 
-def requests_for(app_id, source_id, auth_id, version, verification_id, journey_id):
+def requests_for(app_id, source_id, auth_id, version, verification_id, journey_id, audit_id=None):
     """Every route that takes an application ID, with a body that is otherwise valid."""
     base = f"/applications/{app_id}"
     edit, consent = Permission.EDIT, Permission.AUTHORIZE_TESTING
@@ -31,6 +31,10 @@ def requests_for(app_id, source_id, auth_id, version, verification_id, journey_i
         }
     }
     journey = {"json": {"name": "Taken over", "script": 'go to /\nexpect text "x"'}}
+    # An unfinished audit: an allowed caller gets 409, which still proves access.
+    cycle = {
+        "json": {"audit_id": str(audit_id or uuid.uuid4()), "finding_ids": [str(uuid.uuid4())]}
+    }
     return {
         "get": ("GET", base, {}, Permission.VIEW),
         "update": ("PUT", base, details, edit),
@@ -39,6 +43,8 @@ def requests_for(app_id, source_id, auth_id, version, verification_id, journey_i
         "upload": ("POST", f"{base}/sources/upload", archive, edit),
         "start audit": ("POST", f"{base}/audits", {}, edit),
         "list audits": ("GET", f"{base}/audits", {}, Permission.VIEW),
+        "start cycle": ("POST", f"{base}/cycles", cycle, edit),
+        "list cycles": ("GET", f"{base}/cycles", {}, Permission.VIEW),
         "authorize": ("POST", f"{base}/authorizations", grant, consent),
         "revoke": ("POST", f"{base}/authorizations/{auth_id}/revoke", {}, consent),
         "verify host": (
@@ -73,8 +79,15 @@ def target(user):
     journey = user.post(
         f"/applications/{app_id}/journeys", json={"name": "Home", "script": "go to /"}
     ).json()
+    audit = user.post(f"/applications/{app_id}/audits").json()
     return app_id, requests_for(
-        app_id, source["id"], consent["id"], version, verification["id"], journey["id"]
+        app_id,
+        source["id"],
+        consent["id"],
+        version,
+        verification["id"],
+        journey["id"],
+        audit["id"],
     )
 
 
@@ -380,3 +393,67 @@ def test_builder_roles(role, user, builder_target, client, db):
             assert status == 403, f"{role} should not be able to {name}"
     created = colleague.post("/builder/projects", json={"name": "N", "prompt": "P"})
     assert created.status_code == (201 if role == "member" else 403)
+
+
+# --- improvement cycles -----------------------------------------------------------------------
+
+
+def cycle_requests(cycle_id):
+    base = f"/cycles/{cycle_id}"
+    return {
+        "get": ("GET", base, {}, Permission.VIEW),
+        # Not a builder app: an allowed caller gets 409 no_builder.
+        "fix": ("POST", f"{base}/fix", {"json": {"request": "x"}}, Permission.EDIT),
+        "reaudit": ("POST", f"{base}/reaudit", {}, Permission.EDIT),
+        "cancel": ("POST", f"{base}/cancel", {}, Permission.EDIT),
+    }
+
+
+@pytest.fixture
+def cycle_target(user, run_audit):
+    app_id = user.create_app()["id"]
+    user.upload(app_id, make_zip({"server.js": b"eval(req.query.x);\n"}))
+    audit_id = user.post(f"/applications/{app_id}/audits").json()["id"]
+    run_audit(audit_id)
+    finding = user.get(f"/audits/{audit_id}/findings").json()[0]
+    cycle = user.post(
+        f"/applications/{app_id}/cycles",
+        json={"audit_id": audit_id, "finding_ids": [finding["id"]]},
+    ).json()
+    return cycle["id"], cycle_requests(cycle["id"])
+
+
+def test_every_cycle_route_is_covered(app):
+    listed = {(m, p) for m, p, _, _ in cycle_requests("{cycle_id}").values()}
+    actual = {
+        (method.upper(), path.removeprefix("/api/v1"))
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
+        if path.startswith("/api/v1/cycles")
+    }
+    assert actual == listed
+
+
+def test_outsiders_cannot_reach_cycles(user, cycle_target, client):
+    cycle_id, requests = cycle_target
+    outsider = client().register()
+    for name, request in requests.items():
+        assert send(outsider, request).status_code == 404, name
+        assert send(client(), request).status_code == 401, name
+    assert user.get(f"/cycles/{cycle_id}").json()["state"] == "open"
+
+
+@pytest.mark.parametrize("role", ["viewer", "member"])
+def test_cycle_roles(role, user, cycle_target, client, db):
+    workspace = uuid.UUID(user.get("/auth/me").json()["workspace_id"])
+    colleague = client().register()
+    colleague_id = db.scalar(select(User.id).where(User.email == colleague.email))
+    db.add(Membership(workspace_id=workspace, user_id=colleague_id, role=role))
+    db.commit()
+    colleague.http.headers["X-Workspace-Id"] = str(workspace)
+    for name, request in cycle_target[1].items():
+        status = send(colleague, request).status_code
+        if request[3] in ALLOWED[role]:
+            assert status not in (401, 403, 404), f"{role} should be able to {name}"
+        else:
+            assert status == 403, f"{role} should not be able to {name}"

@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     # Each version is a person's request; this bounds how many a project can have.
     builder_max_checkpoints: int = 30
     builder_max_output_tokens: int = 32_000
+    # Improvement cycles (M8). Each cycle needs a person to choose findings and approve a fix.
+    improvement_max_cycles: int = 20
+    improvement_max_findings: int = 25
 
     @property
     def secure_cookies(self) -> bool:

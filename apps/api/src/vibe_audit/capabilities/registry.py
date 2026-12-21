@@ -122,6 +122,15 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         "any version can go through the same audit. Generated code is stored, never run here",
         7,
     ),
+    (
+        "loop",
+        "builder",
+        "Improvement loop",
+        "You choose findings to fix; the builder writes the fix after you approve the request "
+        "(for apps it made), or you change your own code; a re-audit then marks each finding "
+        "resolved, not resolved, regressed or not checked, with the evidence behind it",
+        8,
+    ),
 ]
 
 PLANNED: list[tuple[str, Area, str, str, int]] = [
@@ -166,7 +175,6 @@ PLANNED: list[tuple[str, Area, str, str, int]] = [
         "isolated container runner",
         7,
     ),
-    ("loop", "builder", "Improvement loop", "Applies a fix, re-audits and compares the result", 8),
 ]
 
 

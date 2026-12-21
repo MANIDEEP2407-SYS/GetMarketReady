@@ -72,6 +72,8 @@ vibe_audit/
                                  comparison of two audits                    M6
   builder/       Application Builder: projects, plan approval, file rules,
                  immutable versions, diffs, audit of a version              M7
+  improvements/  improvement cycles: chosen findings, approved fix,
+                 re-audit, outcome rules                                    M8
   --- planned ---
   orchestration/ planning and parallel agents (they run one after another today)
   agents/        (the Security, Functional and Product agents live in audits/ for now)
@@ -111,7 +113,7 @@ Git is a source of context for all agents rather than a fifth scorer. It arrives
 | G0 | Register a public GitHub repository, resolve default branch and commit SHA | M1 |
 | G1 | GitHub App, private repositories, read-only clone, history, feature-to-file map | M2 |
 | G2 | Webhooks, changed-component routing, targeted pull request review, commit comparison | M6 |
-| G3 | Fix branches, diffs, verification evidence, pull request creation | M8 |
+| G3 | Fix branches, diffs, verification evidence, pull request creation | needs G1 |
 | G4 | GitHub Action, blocking rules, trend dashboard | M9 |
 
 Permissions start at `metadata:read` and `contents:read`. `checks:write` and `pull_requests:write` are requested when a user enables PR review, and `contents:write` only when they enable fixes. Blocking rules may reference only *verified* findings that are new relative to the base branch.

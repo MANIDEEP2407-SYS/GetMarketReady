@@ -6,6 +6,7 @@ executed or rendered by the platform.
 """
 
 import io
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
@@ -20,6 +21,7 @@ from vibe_audit.activity.service import record
 from vibe_audit.applications import intake
 from vibe_audit.applications.models import Application, Requirement, Source
 from vibe_audit.audits import routes as audits
+from vibe_audit.audits.models import Audit
 from vibe_audit.builder import files as F
 from vibe_audit.builder.models import BuilderCheckpoint, BuilderProject
 from vibe_audit.builder.runner import JOB_KIND, save_checkpoint
@@ -33,6 +35,7 @@ from vibe_audit.builder.schemas import (
     ProjectSummary,
 )
 from vibe_audit.core.errors import AppError, not_found
+from vibe_audit.core.settings import Settings
 from vibe_audit.identity.access import Caller, CanEdit, CanView, Config, Db
 from vibe_audit.jobs.queue import enqueue
 from vibe_audit.llm.gateway import spent
@@ -220,22 +223,31 @@ def request_change(
     project_id: UUID, body: ChangeInput, caller: CanEdit, db: Db, settings: Config
 ) -> ProjectOut:
     project = _project(db, caller, project_id)
+    start_change(db, caller, settings, project, body.request, body.from_version)
+    db.commit()
+    return get_project(project_id, caller, db, settings)
+
+
+def start_change(
+    db: Session,
+    caller: Caller,
+    settings: Settings,
+    project: BuilderProject,
+    request: str,
+    from_version: int | None = None,
+) -> int:
+    """Queue a change of one version (the latest by default). Returns that version's number.
+    The caller commits."""
     checkpoints = _checkpoints(db, project)
     if len(checkpoints) >= settings.builder_max_checkpoints:
         raise AppError(409, "too_many_versions", "This project has reached its version limit.")
     if not checkpoints:
         raise AppError(409, "no_version", "There is no version to change yet.")
-    base = _checkpoint(db, project, body.from_version) if body.from_version else checkpoints[-1]
-    pending = {
-        "step": "change",
-        "by": str(caller.user.id),
-        "from": base.number,
-        "request": body.request,
-    }
+    base = _checkpoint(db, project, from_version) if from_version else checkpoints[-1]
+    pending = {"step": "change", "by": str(caller.user.id), "from": base.number, "request": request}
     _start(db, project, ("ready",), "changing", pending)
     _log(db, caller, "builder.change_requested", project, version=base.number)
-    db.commit()
-    return get_project(project_id, caller, db, settings)
+    return base.number
 
 
 @router.post("/projects/{project_id}/versions/{number}/restore")
@@ -321,7 +333,24 @@ def audit_version(
     requirements. Each audit replaces the project's previous version in that application's
     sources, so an audit always looks at one version."""
     project = _project(db, caller, project_id, lock=True)
-    checkpoint = _checkpoint(db, project, number)
+    application, audit = audit_checkpoint(
+        db, caller, settings, store, project, _checkpoint(db, project, number)
+    )
+    return AuditStarted(application_id=application.id, audit_id=audit.id)
+
+
+def audit_checkpoint(
+    db: Session,
+    caller: Caller,
+    settings: Settings,
+    store: ObjectStore,
+    project: BuilderProject,
+    checkpoint: BuilderCheckpoint,
+    before_commit: Callable[[Audit], None] | None = None,
+) -> tuple[Application, Audit]:
+    """Start the audit of one version, and commit. `before_commit` runs in the same transaction,
+    so whatever it records is there before the worker can pick the audit up."""
+    number = checkpoint.number
     application = None
     if project.application_id:
         application = db.scalar(
@@ -363,6 +392,8 @@ def audit_version(
         db.flush()
         audit = audits.begin(db, caller, settings, application)
         _log(db, caller, "builder.audit_started", project, version=number)
+        if before_commit:
+            before_commit(audit)
         db.commit()
     except BaseException:
         store.delete(stored.key)
@@ -370,7 +401,7 @@ def audit_version(
     for old in replaced:
         if old.storage_key:
             store.delete(old.storage_key)
-    return AuditStarted(application_id=application.id, audit_id=audit.id)
+    return application, audit
 
 
 def _application_for(project: BuilderProject, caller: Caller) -> Application:

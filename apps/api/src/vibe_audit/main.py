@@ -12,6 +12,7 @@ from vibe_audit.core.http import BodyLimit, OriginCheck, SecurityHeaders
 from vibe_audit.core.settings import MB, get_settings
 from vibe_audit.identity.access import Db
 from vibe_audit.identity.routes import router as auth
+from vibe_audit.improvements.routes import router as improvements
 
 
 def create_app() -> FastAPI:
@@ -34,7 +35,7 @@ def create_app() -> FastAPI:
     app.add_middleware(SecurityHeaders)
 
     api = APIRouter(prefix="/api/v1")
-    for router in (auth, applications, audits, builder, activity, capabilities):
+    for router in (auth, applications, audits, builder, improvements, activity, capabilities):
         api.include_router(router)
 
     @api.get("/health", tags=["health"])

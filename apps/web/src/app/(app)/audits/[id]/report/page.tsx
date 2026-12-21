@@ -292,6 +292,12 @@ function ComparisonView({ comparison: c }: { comparison: Comparison }) {
                 {!x.ran_after && <p className="text-muted">Did not complete in the later audit.</p>}
                 {x.only_before.length > 0 && <p className="wrap-anywhere">Checked only before: {x.only_before.join("; ")}</p>}
                 {x.only_after.length > 0 && <p className="wrap-anywhere">Checked only after: {x.only_after.join("; ")}</p>}
+                {x.unread_before.length > 0 && (
+                  <p className="wrap-anywhere">Not readable in the earlier audit: {x.unread_before.join("; ")}</p>
+                )}
+                {x.unread_after.length > 0 && (
+                  <p className="wrap-anywhere">Not readable in the later audit: {x.unread_after.join("; ")}</p>
+                )}
                 {(x.findings_only_before.length > 0 || x.findings_only_after.length > 0) && (
                   <p className="text-muted">
                     {plural(x.findings_only_before.length, "finding")} only before,{" "}

@@ -6,6 +6,8 @@ The Chief Intelligence Agent is a deterministic state machine that calls a model
 
 **Builder steps (M7).** The same queue runs `builder.step` jobs. Each is one model call (plan, write from the approved plan, or change) started by a person's action, never by another step, so the builder has no autonomous loop. A step that fails leaves the project where it was, with the reason; a step whose job failed for good is returned to rest by `runner.fail_orphaned` in the worker loop ([ADR 0009](adr/0009-application-builder.md)).
 
+**Improvement cycles (M8).** A person chooses findings of a completed audit, approves a fix request (or changes the code themselves) and starts the re-audit, which is an ordinary audit. When it completes, the pipeline calls `outcomes.settle`, which compares the two audits' findings and coverage and writes each chosen finding's outcome. No model takes part and nothing starts a further cycle ([ADR 0010](adr/0010-improvement-loop.md)).
+
 ```mermaid
 stateDiagram-v2
   [*] --> Queued
@@ -41,7 +43,7 @@ stateDiagram-v2
 | Job attempts | 3, retrying only errors marked retryable, with backoff of 30 s, 60 s |
 | Model spend per audit | `VIBE_AUDIT_MODEL_BUDGET_USD`, default $0.50, checked before each call; zero when no model is configured |
 | Source read per audit | 1 MB per file, 200 MB in all; credential files are never read |
-| Improvement loop iterations (M8) | 3, with human approval at each |
+| Improvement cycles (M8) | 20 per application, one open at a time, up to 25 findings each; every step is started by a person |
 
 ## Scoring (M6)
 
@@ -59,4 +61,4 @@ So a strong UX score cannot hide a critical vulnerability.
 
 **Priority** = Impact (1-5) x Likelihood (0-1) x Confidence (0-1) / effort factor (small 1, medium 1.5, large 2.5). The report shows each factor. Verified criticals always sort first.
 
-**Version comparison (Module 10E).** Two audits are compared on the intersection of their coverage and under one rules version. Differences outside that intersection are shown separately as coverage or configuration changes, not code changes.
+**Version comparison (Module 10E).** Two audits are compared on the intersection of their coverage and under one rules version. Differences outside that intersection, including those that a file one audit could not read might explain, are shown separately as coverage changes, not code changes.

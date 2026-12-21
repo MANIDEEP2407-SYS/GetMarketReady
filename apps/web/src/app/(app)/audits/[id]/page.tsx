@@ -142,9 +142,16 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
             readiness={audit.scores.readiness}
             dimensions={audit.scores.dimensions}
             footer={
-              <ButtonLink href={`/audits/${audit.id}/report`} variant="secondary">
-                Open the report
-              </ButtonLink>
+              <div className="flex flex-wrap gap-2">
+                <ButtonLink href={`/audits/${audit.id}/report`} variant="secondary">
+                  Open the report
+                </ButtonLink>
+                {me.permissions.includes("edit") && (
+                  <ButtonLink href={`/audits/${audit.id}/improve`} variant="secondary">
+                    Choose findings to fix
+                  </ButtonLink>
+                )}
+              </div>
             }
           />
         )}
@@ -249,7 +256,7 @@ export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
               {findings.length ? (
                 <ul className="space-y-4">
                   {findings.map((f) => (
-                    <li key={f.id} className="rounded-md border border-line p-4">
+                    <li key={f.id} id={`finding-${f.id}`} className="scroll-mt-20 rounded-md border border-line p-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge>{agentInfo[f.agent as keyof typeof agentInfo]?.short ?? f.agent}</Badge>
                         <Badge tone={severityTone[f.severity]}>{f.severity}</Badge>

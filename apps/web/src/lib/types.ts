@@ -252,6 +252,8 @@ export type Comparison = {
     agent: string;
     only_before: string[];
     only_after: string[];
+    unread_before: string[];
+    unread_after: string[];
     ran_before: boolean;
     ran_after: boolean;
     findings_only_before: BriefFinding[];
@@ -467,3 +469,49 @@ export type BuilderChange = {
 };
 
 export type BuilderStatus = { model: boolean; budget_usd: number; max_files: number; max_checkpoints: number; can_run: boolean };
+
+export type Outcome = "resolved" | "not_resolved" | "regressed" | "not_checked";
+
+export type CycleSummary = {
+  id: string;
+  number: number;
+  state: "open" | "complete" | "cancelled";
+  baseline_audit_id: string;
+  followup_audit_id: string | null;
+  created_at: string;
+  completed_at: string | null;
+  findings: number;
+  outcomes: Partial<Record<Outcome | "undecided", number>>;
+};
+
+export type CycleFinding = {
+  finding: BriefFinding;
+  outcome: Outcome | null;
+  note: string | null;
+  followup_finding_ids: string[];
+  evidence_ids: string[];
+  basis: {
+    agent: string;
+    baseline_checks: string[];
+    followup_run: string | null;
+    missing_checks: string[];
+    unread_source: string[];
+    followup_sources: { label: string | null; sha256: string | null }[];
+  } | null;
+  decided_at: string | null;
+};
+
+export type Cycle = CycleSummary & {
+  application_id: string;
+  application_name: string;
+  followup_state: AuditState | null;
+  builder_project_id: string | null;
+  builder_state: BuilderState | null;
+  fix_request: string | null;
+  fix_from_version: number | null;
+  fix_version: number | null;
+  fix_requested_at: string | null;
+  suggested_fix: string | null;
+  changes: { introduced: BriefFinding[]; returned: BriefFinding[]; compared_agents: string[] } | null;
+  chosen: CycleFinding[];
+};

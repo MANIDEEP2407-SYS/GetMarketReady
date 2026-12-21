@@ -49,6 +49,7 @@ from vibe_audit.contracts import (
 )
 from vibe_audit.core.errors import AppError
 from vibe_audit.core.settings import Settings, get_settings
+from vibe_audit.improvements import outcomes
 from vibe_audit.jobs.models import Job
 from vibe_audit.jobs.queue import RetryableError
 from vibe_audit.llm.gateway import (
@@ -193,6 +194,13 @@ class Pipeline:
                 run.state = "complete" if state == "complete" else state
                 run.finished_at = _now()
         self.db.commit()
+        if state == "complete":
+            # An improvement cycle waiting on this audit gets its outcomes now.
+            try:
+                outcomes.settle(self.db, self.audit)
+            except Exception:
+                self.db.rollback()
+                log.exception("audit %s: improvement outcomes could not be decided", self.audit.id)
 
     # --- the run -----------------------------------------------------------------------------
 

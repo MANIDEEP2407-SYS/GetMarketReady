@@ -88,6 +88,8 @@ class ReadStats:
     skipped_binary: int = 0
     skipped_link: int = 0
     secret_files: list[str] = field(default_factory=list)  # paths only; never read
+    # Source files that could not be read, and why. A finding may be missing because of these.
+    unread: dict[str, str] = field(default_factory=dict)
     stopped_at_limit: bool = False
     languages: dict[str, int] = field(default_factory=dict)
 
@@ -131,6 +133,7 @@ def read_archive(
             limit = max_file_bytes * (LOCKFILE_FACTOR if name in LOCKFILES else 1)
             if entry.file_size > limit:
                 stats.skipped_large += 1
+                stats.unread[path] = "too large"
                 continue
             if stats.bytes_read + entry.file_size > max_total_bytes:
                 stats.stopped_at_limit = True
@@ -140,9 +143,11 @@ def read_archive(
                 data = member.read(limit + 1)
             if len(data) > limit:
                 stats.skipped_large += 1
+                stats.unread[path] = "too large"
                 continue
             if b"\x00" in data[:8192]:
                 stats.skipped_binary += 1
+                stats.unread[path] = "not plain text"
                 continue
             stats.files_read += 1
             stats.bytes_read += len(data)

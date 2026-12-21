@@ -149,3 +149,14 @@ export const builderStateTone = {
 } as const;
 
 export const versionKindLabel = { generated: "Written from the plan", change: "Change", restored: "Restored" } as const;
+
+export const outcomeLabel = {
+  resolved: "Resolved",
+  not_resolved: "Not resolved",
+  regressed: "Regressed",
+  not_checked: "Not checked again",
+} as const;
+
+export const outcomeTone = { resolved: "good", not_resolved: "warn", regressed: "bad", not_checked: "neutral" } as const;
+
+export const cycleStateLabel = { open: "Open", complete: "Complete", cancelled: "Cancelled" } as const;

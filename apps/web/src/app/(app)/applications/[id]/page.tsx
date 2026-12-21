@@ -5,8 +5,16 @@ import { ConfirmButton } from "@/components/confirm";
 import { Badge, ButtonLink, PageHeader, Panel } from "@/components/ui";
 import { apiGet, getCapabilities, getMe } from "@/lib/api";
 import { formatBytes, formatDate, formatDateTime, plural } from "@/lib/format";
-import { auditStateLabel, auditStateTone, environmentLabel, requirementLabel, sourceLabel } from "@/lib/labels";
-import type { Application, AuditSummary, RequirementKind, Source } from "@/lib/types";
+import {
+  auditStateLabel,
+  auditStateTone,
+  cycleStateLabel,
+  environmentLabel,
+  outcomeLabel,
+  requirementLabel,
+  sourceLabel,
+} from "@/lib/labels";
+import type { Application, AuditSummary, CycleSummary, RequirementKind, Source } from "@/lib/types";
 
 import { AuthorizeForm } from "./authorize-form";
 import { Journeys } from "./journeys";
@@ -45,12 +53,13 @@ function sourceFacts({ kind, facts, locator, size_bytes }: Source): string[] {
 
 export default async function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
   const { id } = await params;
-  const [me, app, statement, capabilities, audits] = await Promise.all([
+  const [me, app, statement, capabilities, audits, cycles] = await Promise.all([
     getMe(),
     load(id),
     apiGet<{ version: string; text: string }>("/applications/authorization-statement"),
     getCapabilities(),
     apiGet<AuditSummary[]>(`/applications/${encodeURIComponent(id)}/audits`),
+    apiGet<CycleSummary[]>(`/applications/${encodeURIComponent(id)}/cycles`),
   ]);
   const can = (permission: (typeof me.permissions)[number]) => me.permissions.includes(permission);
 
@@ -165,6 +174,30 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
             <p className="text-sm text-muted">No audits yet.</p>
           )}
         </Panel>
+
+        {cycles.length > 0 && (
+          <Panel
+            title="Improvement cycles"
+            description="Findings chosen for a fix, and what the re-audit showed for each. Start one from a completed audit."
+          >
+            <ul className="divide-y divide-line">
+              {cycles.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <Link href={`/cycles/${c.id}`} className="text-sm font-medium text-accent underline-offset-4 hover:underline">
+                    Cycle {c.number}: {plural(c.findings, "finding")}
+                  </Link>
+                  <span className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    {(["resolved", "not_resolved", "regressed", "not_checked"] as const)
+                      .filter((o) => c.outcomes[o])
+                      .map((o) => `${c.outcomes[o]} ${outcomeLabel[o].toLowerCase()}`)
+                      .join(", ")}
+                    <Badge tone={c.state === "complete" ? "good" : "neutral"}>{cycleStateLabel[c.state]}</Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
 
         <Panel title="Sources" description="What the agents will examine.">
           {app.sources.length > 0 && (
