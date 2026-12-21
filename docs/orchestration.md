@@ -2,6 +2,8 @@
 
 The Chief Intelligence Agent is a deterministic state machine that calls a model at specific decision points. It is not a free-running model loop. This makes runs resumable, testable and bounded. Built in M2 (single agent) and completed in M6.
 
+**What M2 runs.** `audits/pipeline.py` is the single-agent version: *queued → profiling (read sources, profile the stack) → investigating (static network map) → interpreting (optional model summary) → reporting (validate against the contract, then save) → complete*. Cancellation and the time limit are checked between stages. A failure stores a fixed message, never internal details. A retried attempt deletes the previous attempt's evidence, map and findings first. Planning, parallel agents, reconciliation and scoring are not built.
+
 ```mermaid
 stateDiagram-v2
   [*] --> Queued
@@ -32,10 +34,11 @@ stateDiagram-v2
 
 | Limit | Default |
 |---|---|
-| Wall clock per audit | 45 min |
-| Follow-up rounds | 2 |
-| Task retries | 2, only for infrastructure errors |
-| Model spend per audit | Configurable; the audit stops scheduling at 100% |
+| Wall clock per audit | 45 min (`VIBE_AUDIT_MAX_SECONDS`) |
+| Follow-up rounds | 2 (M6) |
+| Job attempts | 3, retrying only errors marked retryable, with backoff of 30 s, 60 s |
+| Model spend per audit | `VIBE_AUDIT_MODEL_BUDGET_USD`, default $0.50, checked before each call; zero when no model is configured |
+| Source read per audit | 1 MB per file, 200 MB in all; credential files are never read |
 | Improvement loop iterations (M8) | 3, with human approval at each |
 
 ## Scoring (M6)

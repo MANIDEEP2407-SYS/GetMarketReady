@@ -41,7 +41,56 @@ export function describeEvent({ action, detail }: ActivityEvent): string {
       return `Authorized active testing of ${detail.host} for ${detail.valid_days} days`;
     case "testing.revoked":
       return `Ended testing authorization for ${detail.host}`;
+    case "audit.started":
+      return "Started an audit";
+    case "audit.cancelled":
+      return "Cancelled an audit";
     default:
       return action;
   }
 }
+
+export const auditStateLabel = {
+  queued: "Queued",
+  running: "Running",
+  complete: "Complete",
+  failed: "Failed",
+  cancelled: "Cancelled",
+} as const;
+
+export const auditStateTone = {
+  queued: "neutral",
+  running: "warn",
+  complete: "good",
+  failed: "bad",
+  cancelled: "neutral",
+} as const;
+
+export const componentKindLabel = {
+  page: "Page",
+  service: "Service",
+  endpoint: "Endpoint",
+  datastore: "Datastore",
+  external: "Third party",
+} as const;
+
+export const edgeKindLabel = {
+  calls: "calls",
+  uses: "uses",
+  calls_external: "calls",
+} as const;
+
+export const severityTone = {
+  critical: "bad",
+  high: "bad",
+  medium: "warn",
+  low: "neutral",
+  informational: "neutral",
+} as const;
+
+export const verificationLabel = {
+  verified: "Found in source",
+  hypothesis: "Unconfirmed",
+  disputed: "Disputed",
+  refuted: "Ruled out",
+} as const;

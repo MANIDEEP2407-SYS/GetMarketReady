@@ -9,7 +9,7 @@ const agents = [
     name: "Network",
     question: "Who does it talk to?",
     checks: "API calls, third-party services, CORS, data sent to outside domains",
-    proof: "Source references and captured requests",
+    proof: "Source references today; captured requests are planned",
   },
   {
     id: "agent.security",
@@ -83,8 +83,8 @@ export default async function Landing() {
           </ButtonLink>
         </div>
         <p className="mt-5 max-w-xl text-sm text-muted">
-          In development: you can submit applications and authorize testing today. The audit agents below
-          do not run yet.
+          In development: the Network agent maps an application from its source code today. The security,
+          functional and product agents do not run yet, and nothing is scored.
         </p>
       </section>
 

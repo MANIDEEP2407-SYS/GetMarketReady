@@ -6,6 +6,7 @@ import stat
 import struct
 import zipfile
 from collections import Counter
+from collections.abc import Collection
 from pathlib import PurePosixPath
 from typing import Any, BinaryIO
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -90,9 +91,28 @@ def parse_github(raw: str) -> tuple[str, str]:
     return match["owner"], match["repo"]
 
 
+def github_redirect(response: httpx.Response, allowed_hosts: Collection[str]) -> str:
+    """Where GitHub sends us next. Only HTTPS, and only to the given hosts.
+
+    GitHub answers for renamed or transferred repositories with a redirect to
+    /repositories/<id>/..., and for archives with a redirect to its download host.
+    """
+    target = response.url.join(response.headers.get("location", ""))
+    if target.scheme != "https" or target.host not in allowed_hosts:
+        raise AppError(502, "unexpected_redirect", "GitHub redirected elsewhere.")
+    return str(target)
+
+
 def _github_get(client: httpx.Client, path: str, missing: AppError) -> dict[str, Any]:
+    url = path
     try:
-        response = client.get(path)
+        for _ in range(3):
+            response = client.get(url)
+            if not response.is_redirect:
+                break
+            url = github_redirect(response, {client.base_url.host})
+        else:
+            raise AppError(502, "unexpected_redirect", "GitHub redirected too many times.")
     except httpx.HTTPError:
         raise AppError(
             502, "github_unreachable", "GitHub could not be reached. Try again."
@@ -121,9 +141,10 @@ def inspect_github(client: httpx.Client, owner: str, repo: str, ref: str | None)
         raise no_repo
     branch = ref or info["default_branch"]
     no_ref = AppError(422, "ref_not_found", "That branch, tag or commit was not found.", "ref")
-    commit = _github_get(client, f"/repos/{owner}/{repo}/commits/{quote(branch, safe='')}", no_ref)
+    full_name = info["full_name"]
+    commit = _github_get(client, f"/repos/{full_name}/commits/{quote(branch, safe='')}", no_ref)
     return {
-        "full_name": info["full_name"],
+        "full_name": full_name,
         "default_branch": info["default_branch"],
         "ref": branch,
         "commit_sha": commit["sha"],
@@ -151,7 +172,12 @@ def _check_directory_size(file: BinaryIO) -> None:
 
 
 def inspect_archive(file: BinaryIO) -> dict[str, Any]:
-    """Check an archive and summarise its listing. Nothing is extracted."""
+    """Check an archive and summarise its listing. Nothing is extracted.
+
+    Symbolic links are allowed: nothing is ever extracted to disk, and the reader skips them
+    without reading or following them (sources.read_archive). Anything that extracts an archive
+    in a later milestone must drop them too (is_link).
+    """
     _check_directory_size(file)
     file.seek(0)
     try:
@@ -175,8 +201,6 @@ def inspect_archive(file: BinaryIO) -> dict[str, Any]:
         has_drive = re.match(r"^[A-Za-z]:", name)
         if "\x00" in name or path.is_absolute() or ".." in path.parts or has_drive:
             raise _bad_archive("The archive contains an unsafe file path.")
-        if stat.S_ISLNK(entry.external_attr >> 16):
-            raise _bad_archive("The archive contains symbolic links. Remove them and try again.")
         if entry.flag_bits & 0x1:
             raise _bad_archive("Password-protected archives are not supported.")
 
@@ -193,6 +217,10 @@ def inspect_archive(file: BinaryIO) -> dict[str, Any]:
         "unpacked_bytes": unpacked,
         "extensions": dict(extensions.most_common(12)),
     }
+
+
+def is_link(entry: zipfile.ZipInfo) -> bool:
+    return stat.S_ISLNK(entry.external_attr >> 16)
 
 
 def document_type(filename: str) -> str:

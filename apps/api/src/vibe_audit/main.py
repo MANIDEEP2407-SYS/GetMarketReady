@@ -3,6 +3,7 @@ from sqlalchemy import text
 
 from vibe_audit.activity.routes import router as activity
 from vibe_audit.applications.routes import router as applications
+from vibe_audit.audits.routes import router as audits
 from vibe_audit.capabilities.registry import router as capabilities
 from vibe_audit.core import registry  # noqa: F401  (loads every model)
 from vibe_audit.core.errors import install_error_handlers
@@ -32,7 +33,7 @@ def create_app() -> FastAPI:
     app.add_middleware(SecurityHeaders)
 
     api = APIRouter(prefix="/api/v1")
-    for router in (auth, applications, activity, capabilities):
+    for router in (auth, applications, audits, activity, capabilities):
         api.include_router(router)
 
     @api.get("/health", tags=["health"])

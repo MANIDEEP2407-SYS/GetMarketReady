@@ -128,6 +128,52 @@ def stored_files():
     return lambda: {p.name for p in root.rglob("*") if p.is_file()}
 
 
+class FakeProvider:
+    """Stands in for a language model. Records what it was sent."""
+
+    name = "fake"
+
+    def __init__(self, text=None, *, refused=False, error=None, model="claude-opus-5-5"):
+        self.text, self.refused, self.error, self.model = text, refused, error, model
+        self.calls: list[dict] = []
+
+    def send(self, **request):
+        from vibe_audit.llm.gateway import Reply
+
+        self.calls.append(request)
+        if self.error:
+            raise self.error
+        return Reply(self.model, self.text, 1200, 300, refused=self.refused)
+
+
+def no_network():
+    raise AssertionError("this test must not reach GitHub")
+
+
+@pytest.fixture
+def run_audit(database):
+    """Run an audit's pipeline now, in this process, with fakes for the outside world."""
+    from uuid import UUID
+
+    from vibe_audit.audits.pipeline import Pipeline
+    from vibe_audit.llm.gateway import Gateway
+    from vibe_audit.storage.objects import get_object_store
+
+    def run(audit_id, *, provider=None, github=no_network, **settings_overrides):
+        settings = get_settings().model_copy(update=settings_overrides)
+        with Session(get_engine(), expire_on_commit=False) as db:
+            Pipeline(
+                db,
+                UUID(str(audit_id)),
+                settings=settings,
+                store=get_object_store(),
+                gateway=Gateway(provider, settings),
+                github=github,
+            ).run()
+
+    return run
+
+
 def make_zip(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

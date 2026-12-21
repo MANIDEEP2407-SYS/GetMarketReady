@@ -18,13 +18,14 @@ flowchart LR
   W -->|/api rewrite| A[FastAPI monolith]
   A --> P[(PostgreSQL)]
   A --> O[(Object storage)]
-  A -. planned M2 .-> R[(Redis)]
-  R -. planned .-> K[Workers: orchestrator + agents]
-  K -. planned .-> P
-  K -. planned .-> O
-  K -. planned .-> S[Sandbox runner]
+  A -->|enqueue| Q[(jobs table)]
+  K[Worker: audit pipeline] -->|claim, SKIP LOCKED| Q
+  K --> P
+  K --> O
+  K -->|archive download| GH[codeload.github.com]
+  K -->|optional, budgeted| L[LLM gateway]
+  K -. planned M3 .-> S[Sandbox runner]
   S -. egress allowlist .-> T[Target application]
-  K -. planned .-> L[LLM provider gateway]
   A -. planned .-> G[GitHub App]
   G -. webhooks .-> A
 ```
@@ -32,10 +33,10 @@ flowchart LR
 | Container | Role | Status |
 |---|---|---|
 | Web (Next.js, TypeScript, Tailwind) | UI. Holds no business rules and no database access. | M1 |
-| API (FastAPI) | Auth, tenancy, submissions, audit log. Later: audit control and WebSocket progress. | M1 |
+| API (FastAPI) | Auth, tenancy, submissions, audit log, starting and reading audits. | M1, M2 |
 | PostgreSQL | System of record. | M1 |
 | Object storage | Uploaded archives, documents, evidence blobs, reports. Local disk driver in M1, S3 driver in M9. | M1 (local) |
-| Redis + Celery workers | Long-running agent work, event fan-out. | M2 |
+| Worker (`python -m vibe_audit.jobs.worker`) | Runs audits from a PostgreSQL job queue ([ADR 0004](adr/0004-postgres-job-queue.md)). Same code base and image as the API. | M2 |
 | Sandbox runner | Runs tools and submitted code in isolated containers. | M3 |
 
 The browser only ever talks to the web origin. Next.js rewrites `/api/*` to the API, so the session cookie stays first-party and the API needs no CORS allowance.
@@ -50,14 +51,17 @@ vibe_audit/
   activity/      append-only audit log
   storage/       object storage interface + local driver
   capabilities/  registry of what is available and what is planned
-  contracts/     agent, finding and evidence schemas (no execution)
+  contracts/     agent, finding and evidence schemas; enforced when an agent's result is saved
+  jobs/          PostgreSQL job queue, leases, retries, worker process        M2
+  audits/        audit state machine and pipeline, evidence, map, findings   M2
+  analysis/      source reader, stack profiler, static network map, rules,
+                 secret redaction                                            M2
+  llm/           provider-independent gateway, pricing, Anthropic provider   M2
   --- planned ---
-  orchestration/ Chief Intelligence Agent, plans, budgets        M2 skeleton, M6 complete
-  agents/        network M2, security M3, functional M4, product M5
-  tools/         tool execution layer, sandbox client            M2-M3
-  evidence/      evidence repository                             M2
-  llm/           provider-independent gateway, redaction         M2
-  scm/           Git Intelligence Engine: GitHub App, webhooks   M2, M6, M8
+  orchestration/ Chief Intelligence Agent across several agents  M6 (M2 runs one agent from audits/)
+  agents/        security M3, functional M4, product M5
+  tools/         tool execution layer, sandbox client            M3
+  scm/           Git Intelligence Engine: GitHub App, webhooks   G1 not yet built; M6, M8
   scoring/ reports/                                              M6
   builder/                                                       M7
 ```
@@ -74,14 +78,15 @@ docker-compose.yml   PostgreSQL for container-based development
 .claude/launch.json  one-click dev servers
 ```
 
-## 5. LLM gateway (planned, M2)
+## 5. LLM gateway (M2)
 
-`LLMProvider.complete(request: StructuredRequest[T]) -> StructuredResponse[T]`
+`Gateway.complete(db, audit_id, budget_usd, task) -> T`, where a `Task` carries a purpose, instructions, data and a Pydantic output model.
 
-- Callers pass an output schema. Replies that fail validation are retried once and then recorded as an agent error, never patched by hand.
-- Every prompt passes through a redactor that replaces detected secrets with stable placeholders.
-- Submitted content (source files, web pages, READMEs) is wrapped as untrusted data. Instructions found inside it carry no authority, and tools available to an agent are fixed by its task, not by what it reads.
-- Token and cost usage is recorded per call and charged against the audit's budget.
+- Off unless `VIBE_MODEL_PROVIDER=anthropic`. The Anthropic provider uses structured output, adaptive effort and server-side refusal fallbacks.
+- The budget is checked *before* each call, against a worst-case cost for the prompt size and output limit. Spend from earlier, discarded attempts still counts.
+- Replies that fail validation, refusals and provider errors are recorded (`model_calls.status`) and the audit carries on without the model's contribution. Nothing is patched by hand and there is no automatic retry.
+- Submitted content is passed only as data inside an `<untrusted_data>` element, with any closing tag in it escaped, after a redactor replaces detected secrets with `[redacted]`. The system prompt says instructions inside it carry no authority. Only a SHA-256 of the prompt is stored.
+- In M2 the model can only describe components the deterministic scan already found, addressed by opaque aliases. Unknown aliases are dropped and counted. Its text is labelled as model inference in the API and the UI and is never evidence.
 
 ## 6. Git Intelligence Engine (Module 10)
 

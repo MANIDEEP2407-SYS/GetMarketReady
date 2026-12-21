@@ -37,15 +37,38 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         1,
     ),
     ("activity", "platform", "Activity log", "Append-only record of every change", 1),
-]
-
-PLANNED: list[tuple[str, Area, str, str, int]] = [
+    (
+        "audits",
+        "platform",
+        "Background audits",
+        "Queued, resumable audit runs with live progress and time limits",
+        2,
+    ),
     (
         "agent.network",
         "audit",
         "Network and infrastructure agent",
-        "API calls, third parties and an architecture map",
+        "Maps endpoints, outbound calls, datastores and third parties from source code; "
+        "every node and connection links to the lines that show it",
         2,
+    ),
+    (
+        "model_gateway",
+        "platform",
+        "Model summaries",
+        "Optional plain-language summary of the map, within a per-audit budget; "
+        "off unless a model is configured",
+        2,
+    ),
+]
+
+PLANNED: list[tuple[str, Area, str, str, int]] = [
+    (
+        "agent.network.runtime",
+        "audit",
+        "Runtime network checks",
+        "Captured traffic and passive TLS, header and CORS probes of the live site",
+        3,
     ),
     (
         "agent.security",

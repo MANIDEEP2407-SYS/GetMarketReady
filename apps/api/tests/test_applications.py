@@ -97,15 +97,19 @@ def github(app):
             "private": False,
             "language": "Python",
         }
+        moved = {"location": "https://api.github.com/repositories/7"}
         routes = {
             "/repos/octo/repo": (200, repo),
+            "/repos/octo/old-name": (301, {}, moved),
+            "/repositories/7": (200, repo),
+            "/repos/octo/elsewhere": (301, {}, {"location": "https://evil.example.com/repo"}),
             "/repos/octo/repo/commits/main": (200, {"sha": "a" * 40}),
             "/repos/octo/repo/commits/feature%2Fx": (200, {"sha": "b" * 40}),
             "/repos/octo/limited": (403, {}),
             "/repos/octo/down": (500, {}),
         }
-        status, body = routes.get(path, (404, {}))
-        return httpx.Response(status, json=body)
+        status, body, *headers = routes.get(path, (404, {}))
+        return httpx.Response(status, json=body, headers=headers[0] if headers else None)
 
     client = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.github.com")
     app.dependency_overrides[get_github] = lambda: client
@@ -126,6 +130,12 @@ def test_github_source_is_pinned_to_a_commit(user, github, repository):
     assert source["facts"]["commit_sha"] == "a" * 40
 
 
+def test_renamed_repositories_are_pinned_under_their_new_name(user, github):
+    source = add_repo(user, "octo/old-name").json()
+    assert (source["label"], source["facts"]["commit_sha"]) == ("octo/repo", "a" * 40)
+    assert github == ["/repos/octo/old-name", "/repositories/7", "/repos/octo/repo/commits/main"]
+
+
 def test_github_branch_names_are_escaped(user, github):
     assert add_repo(user, "octo/repo", ref="feature/x").json()["facts"]["commit_sha"] == "b" * 40
     assert add_repo(user, "octo/repo", ref="x/../../../../user").status_code == 422
@@ -138,6 +148,7 @@ def test_github_branch_names_are_escaped(user, github):
         ("octo/missing", 422, "repository_not_found"),
         ("octo/limited", 503, "github_rate_limited"),
         ("octo/down", 502, "github_unreachable"),
+        ("octo/elsewhere", 502, "unexpected_redirect"),
         ("https://gitlab.com/octo/repo", 422, "invalid_repository"),
         ("octo/..", 422, "invalid_repository"),
     ],
@@ -191,6 +202,12 @@ def zip_with(name="a.txt", *, mode=None, flags=0):
 HUGE_DIRECTORY = b"PK\x05\x06" + b"\x00" * 8 + b"\xff" * 4 + b"\x00" * 6
 
 
+def test_symbolic_links_are_accepted_because_nothing_is_extracted(user):
+    """The audit skips them without reading them (test_audits)."""
+    app_id = user.create_app()["id"]
+    assert user.upload(app_id, zip_with("link", mode=0o120777)).status_code == 201
+
+
 @pytest.mark.parametrize(
     ("data", "message"),
     [
@@ -199,7 +216,6 @@ HUGE_DIRECTORY = b"PK\x05\x06" + b"\x00" * 8 + b"\xff" * 4 + b"\x00" * 6
         pytest.param(zip_with("../../etc/passwd"), "unsafe", id="traversal"),
         pytest.param(zip_with("/etc/passwd"), "unsafe", id="absolute"),
         pytest.param(zip_with("C:/Windows/x"), "unsafe", id="drive"),
-        pytest.param(zip_with("link", mode=0o120777), "symbolic", id="symlink"),
         pytest.param(zip_with(flags=1), "Password", id="encrypted"),
         pytest.param(make_zip({"bomb": b"\0" * 20_000_000}), "suspiciously", id="bomb"),
         pytest.param(HUGE_DIRECTORY, "too many", id="huge-directory"),

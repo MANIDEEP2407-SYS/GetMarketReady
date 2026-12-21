@@ -1,0 +1,252 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { EvidenceDetails } from "@/components/evidence";
+import { Badge, PageHeader, Panel } from "@/components/ui";
+import { apiGet, getCapabilities, getMe } from "@/lib/api";
+import { formatDateTime, plural } from "@/lib/format";
+import { edgeKindLabel, severityTone, verificationLabel } from "@/lib/labels";
+import type { ArchitectureMap, AuditDetail, ComponentKind, Finding } from "@/lib/types";
+
+import { ArchitectureMapView } from "./architecture-map";
+import { AuditLive } from "./live";
+
+const load = (id: string) => apiGet<AuditDetail>(`/audits/${encodeURIComponent(id)}`);
+
+export async function generateMetadata({ params }: PageProps<"/audits/[id]">): Promise<Metadata> {
+  return { title: `Audit of ${(await load((await params).id)).application_name}` };
+}
+
+const KIND_ORDER: ComponentKind[] = ["page", "service", "endpoint", "datastore", "external"];
+const KIND_HEADING: Record<ComponentKind, string> = {
+  page: "Pages",
+  service: "Services",
+  endpoint: "Endpoints",
+  datastore: "Datastores",
+  external: "Third parties",
+};
+
+export default async function AuditPage({ params }: PageProps<"/audits/[id]">) {
+  const { id } = await params;
+  const [me, audit, capabilities] = await Promise.all([getMe(), load(id), getCapabilities()]);
+  const complete = audit.state === "complete";
+  const [map, findings] = complete
+    ? await Promise.all([
+        apiGet<ArchitectureMap>(`/audits/${audit.id}/map`),
+        apiGet<Finding[]>(`/audits/${audit.id}/findings`),
+      ])
+    : [null, null];
+  const run = audit.runs.find((r) => r.agent === "network");
+  const notRun = (capabilities ?? []).filter(
+    (c) => /^agent\.[a-z]+$/.test(c.id) && c.id !== "agent.network" && c.status === "planned",
+  );
+  const names = new Map(map?.components.map((c) => [c.id, c.name]));
+
+  return (
+    <>
+      <PageHeader
+        title={`Audit of ${audit.application_name}`}
+        description={
+          <>
+            Started {formatDateTime(audit.created_at)}.{" "}
+            <Link href={`/applications/${audit.application_id}`} className="text-accent underline underline-offset-4">
+              Back to the application
+            </Link>
+          </>
+        }
+      />
+
+      <div className="space-y-6">
+        <AuditLive key={audit.state} initial={audit} canCancel={me.permissions.includes("edit")} />
+
+        <Panel
+          title="Agents"
+          description="This version runs one agent. A dimension that was not checked has no result, which is not the same as a clean result."
+        >
+          <ul className="grid gap-3 sm:grid-cols-2">
+            <li className="rounded-md border border-line p-3">
+              <p className="flex items-center gap-2 text-sm font-medium">
+                Network and infrastructure <Badge tone={run?.state === "complete" ? "good" : "neutral"}>{run?.state ?? "waiting"}</Badge>
+              </p>
+              <p className="mt-1 text-sm text-muted">Static map of how the application communicates, from its source code.</p>
+            </li>
+            {notRun.map((c) => (
+              <li key={c.id} className="rounded-md border border-dashed border-line p-3">
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  {c.name} <Badge>Not run</Badge>
+                </p>
+                <p className="mt-1 text-sm text-muted">Planned for milestone {c.milestone}.</p>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        {complete && map && findings && run && (
+          <>
+            {run.interpretation && (
+              <Panel title="Summary" description="Written by a language model from the map below. It is not evidence.">
+                <p className="max-w-prose">{run.interpretation.summary}</p>
+              </Panel>
+            )}
+
+            <Panel
+              title="Architecture map"
+              description={`${plural(audit.counts.components, "component")} and ${plural(audit.counts.connections, "connection")}, each linked to the source lines that show it.`}
+            >
+              {map.components.length ? (
+                <ArchitectureMapView map={map} descriptions={run.interpretation?.components ?? {}} />
+              ) : (
+                <p className="text-sm text-muted">
+                  Nothing was mapped. The coverage list below says what was and was not examined.
+                </p>
+              )}
+            </Panel>
+
+            {map.components.length > 0 && (
+              <Panel title="Components and connections" description="The same information as the map, as tables.">
+                {KIND_ORDER.filter((kind) => map.components.some((c) => c.kind === kind)).map((kind) => (
+                  <div key={kind} tabIndex={0} role="region" aria-labelledby={`table-${kind}`} className="mb-6 overflow-x-auto">
+                    <table className="w-full min-w-[36rem] text-left text-sm">
+                      <caption id={`table-${kind}`} className="mb-2 text-left font-medium">
+                        {KIND_HEADING[kind]}
+                      </caption>
+                      <thead className="text-muted">
+                        <tr className="border-b border-line">
+                          <th scope="col" className="py-2 pr-4 font-normal">Name</th>
+                          <th scope="col" className="py-2 pr-4 font-normal">Service</th>
+                          <th scope="col" className="py-2 font-normal">Evidence</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {map.components
+                          .filter((c) => c.kind === kind)
+                          .map((c) => (
+                            <tr key={c.id} className="border-b border-line align-top">
+                              <th scope="row" className="py-2 pr-4 font-mono text-xs font-normal wrap-anywhere">{c.name}</th>
+                              <td className="py-2 pr-4 text-muted">{c.kind === "service" ? "—" : (c.service ?? "—")}</td>
+                              <td className="py-2">
+                                <details>
+                                  <summary className="cursor-pointer text-accent">
+                                    {map.evidence[c.evidence_id]?.locations[0]?.path}:{map.evidence[c.evidence_id]?.locations[0]?.line}
+                                  </summary>
+                                  <div className="mt-2"><EvidenceDetails evidence={map.evidence[c.evidence_id]} /></div>
+                                </details>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+                {map.edges.length > 0 && (
+                  <div tabIndex={0} role="region" aria-labelledby="table-edges" className="overflow-x-auto">
+                    <table className="w-full min-w-[36rem] text-left text-sm">
+                      <caption id="table-edges" className="mb-2 text-left font-medium">Connections</caption>
+                      <thead className="text-muted">
+                        <tr className="border-b border-line">
+                          <th scope="col" className="py-2 pr-4 font-normal">From</th>
+                          <th scope="col" className="py-2 pr-4 font-normal">To</th>
+                          <th scope="col" className="py-2 font-normal">Evidence</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {map.edges.map((e) => (
+                          <tr key={e.id} className="border-b border-line align-top">
+                            <td className="py-2 pr-4 font-mono text-xs wrap-anywhere">{names.get(e.source_id)}</td>
+                            <td className="py-2 pr-4 font-mono text-xs wrap-anywhere">
+                              <span className="font-sans text-muted">{edgeKindLabel[e.kind]} </span>
+                              {names.get(e.target_id)}
+                            </td>
+                            <td className="py-2">
+                              <details>
+                                <summary className="cursor-pointer text-accent">
+                                  {plural(map.evidence[e.evidence_id]?.locations.length ?? 0, "location")}
+                                </summary>
+                                <div className="mt-2"><EvidenceDetails evidence={map.evidence[e.evidence_id]} /></div>
+                              </details>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Panel>
+            )}
+
+            <Panel
+              title="Findings"
+              description="Ordered with confirmed findings first. Unconfirmed ones are possibilities to check, not results."
+            >
+              {findings.length ? (
+                <ul className="space-y-4">
+                  {findings.map((f) => (
+                    <li key={f.id} className="rounded-md border border-line p-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={severityTone[f.severity]}>{f.severity}</Badge>
+                        <Badge tone={f.verification === "verified" ? "good" : "neutral"}>{verificationLabel[f.verification]}</Badge>
+                        <span className="text-xs text-muted">confidence {Math.round(f.confidence * 100)}%</span>
+                      </div>
+                      <h3 className="mt-2 font-medium">{f.title}</h3>
+                      {f.component_id && <p className="font-mono text-xs text-muted">{names.get(f.component_id)}</p>}
+                      <p className="mt-2 text-sm">{f.description}</p>
+                      <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                        <div>
+                          <dt className="text-muted">Why it matters</dt>
+                          <dd>{f.impact}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-muted">What to do</dt>
+                          <dd>{f.recommendation}</dd>
+                        </div>
+                      </dl>
+                      <details className="mt-3">
+                        <summary className="cursor-pointer text-sm text-accent">Evidence</summary>
+                        <div className="mt-2 space-y-3">
+                          {f.evidence.map((e) => (
+                            <EvidenceDetails key={e.id} evidence={e} />
+                          ))}
+                        </div>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">The Network agent recorded no findings. Other dimensions were not checked.</p>
+              )}
+            </Panel>
+
+            <Panel title="Coverage" description="What this audit examined, and what it did not.">
+              <ul className="space-y-2 text-sm">
+                {run.coverage.map((c, index) => (
+                  <li key={index} className="flex items-start gap-2">
+                    <Badge tone={c.performed ? "good" : "neutral"}>{c.performed ? "Checked" : "Not checked"}</Badge>
+                    <span>
+                      {c.check}
+                      {c.reason && <span className="block text-muted">{c.reason}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {audit.profile?.sources.map((s) => (
+                <p key={s.source} className="mt-4 border-t border-line pt-4 text-sm text-muted">
+                  {s.source}
+                  {s.commit_sha ? ` at commit ${s.commit_sha.slice(0, 12)}` : ""}: read {s.files.files_read} of{" "}
+                  {plural(s.files.files_total, "file")}
+                  {s.services.length > 0 &&
+                    `; services ${s.services.map((x) => `${x.name}${x.frameworks.length ? ` (${x.frameworks.join(", ")})` : ""}`).join(", ")}`}
+                  . Archive SHA-256 <span className="font-mono break-all">{s.archive_sha256}</span>
+                </p>
+              ))}
+              {audit.counts.model_calls > 0 && (
+                <p className="mt-4 text-sm text-muted">
+                  {plural(audit.counts.model_calls, "language model call")}, about ${audit.counts.model_cost_usd.toFixed(4)}.
+                </p>
+              )}
+            </Panel>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

@@ -1,6 +1,6 @@
 # Agent contracts
 
-The contracts are code: [`apps/api/src/vibe_audit/contracts`](../apps/api/src/vibe_audit/contracts). They are validated Pydantic models with tests. No agent executes yet.
+The contracts are code: [`apps/api/src/vibe_audit/contracts`](../apps/api/src/vibe_audit/contracts). They are validated Pydantic models with tests. The Network agent (M2) builds an `AgentResult` from what it found and saves nothing if validation fails; a test checks this. The other models wait for the agents that will use them.
 
 ## Shared shapes
 

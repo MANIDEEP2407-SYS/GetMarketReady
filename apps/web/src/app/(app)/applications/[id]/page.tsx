@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ConfirmButton } from "@/components/confirm";
 import { Badge, ButtonLink, PageHeader, Panel } from "@/components/ui";
 import { apiGet, getCapabilities, getMe } from "@/lib/api";
 import { formatBytes, formatDate, formatDateTime, plural } from "@/lib/format";
-import { environmentLabel, requirementLabel, sourceLabel } from "@/lib/labels";
-import type { Application, RequirementKind, Source } from "@/lib/types";
+import { auditStateLabel, auditStateTone, environmentLabel, requirementLabel, sourceLabel } from "@/lib/labels";
+import type { Application, AuditSummary, RequirementKind, Source } from "@/lib/types";
 
 import { AuthorizeForm } from "./authorize-form";
 import { SourceForm } from "./source-form";
+import { StartAuditButton } from "./start-audit";
 
 const load = (id: string) => apiGet<Application>(`/applications/${encodeURIComponent(id)}`);
 
@@ -41,11 +43,12 @@ function sourceFacts({ kind, facts, locator, size_bytes }: Source): string[] {
 
 export default async function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
   const { id } = await params;
-  const [me, app, statement, capabilities] = await Promise.all([
+  const [me, app, statement, capabilities, audits] = await Promise.all([
     getMe(),
     load(id),
     apiGet<{ version: string; text: string }>("/applications/authorization-statement"),
     getCapabilities(),
+    apiGet<AuditSummary[]>(`/applications/${encodeURIComponent(id)}/audits`),
   ]);
   const can = (permission: (typeof me.permissions)[number]) => me.permissions.includes(permission);
 
@@ -58,9 +61,11 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
   const hosts = [...new Set(app.sources.flatMap((s) => (s.kind === "url" ? [s.label] : [])))];
   const unauthorized = hosts.filter((h) => !active.has(h));
   const auditable = app.sources.some((s) => s.kind !== "document");
+  const hasCode = app.sources.some((s) => s.kind === "archive" || s.kind === "github");
   const planned = capabilities
-    ?.filter((c) => c.id.startsWith("agent.") && c.status === "planned")
+    ?.filter((c) => /^agent\.[a-z]+$/.test(c.id) && c.status === "planned")
     .sort((a, b) => a.milestone - b.milestone);
+  const running = audits.find((a) => a.state === "queued" || a.state === "running");
 
   const checklist = [
     { done: app.requirements.length > 0, label: "Expected behaviour described" },
@@ -108,11 +113,46 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
               </li>
             ))}
           </ul>
-          {planned && planned.length > 0 && (
-            <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
-              Audits cannot run yet. The first agent ({planned[0].name.toLowerCase()}) is planned for
-              milestone {planned[0].milestone}. What you enter here is saved for it.
-            </p>
+          <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
+            {hasCode
+              ? "Source code is what the current agent reads. "
+              : "The current agent reads source code; with only a URL, the audit can map nothing yet. "}
+            {planned?.length
+              ? `Not yet available: ${planned.map((c) => c.name.toLowerCase()).join(", ")}.`
+              : ""}
+          </p>
+        </Panel>
+
+        <Panel
+          title="Audits"
+          description="An audit runs the Network agent: it maps endpoints, outbound calls, datastores and third parties from your source code, with every item linked to the lines that show it."
+          actions={
+            can("edit") && (
+              <StartAuditButton
+                applicationId={app.id}
+                disabledReason={
+                  running ? "An audit is already running." : !app.sources.length ? "Add a source first." : undefined
+                }
+              />
+            )
+          }
+        >
+          {audits.length ? (
+            <ul className="divide-y divide-line">
+              {audits.map((audit) => (
+                <li key={audit.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <Link href={`/audits/${audit.id}`} className="text-sm font-medium text-accent underline-offset-4 hover:underline">
+                    Audit started {formatDateTime(audit.created_at)}
+                  </Link>
+                  <span className="flex items-center gap-2 text-sm text-muted">
+                    {audit.error}
+                    <Badge tone={auditStateTone[audit.state]}>{auditStateLabel[audit.state]}</Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No audits yet.</p>
           )}
         </Panel>
 

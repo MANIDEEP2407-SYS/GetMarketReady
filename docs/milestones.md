@@ -5,7 +5,7 @@ A milestone is finished when its acceptance checks pass against real behaviour, 
 | # | Delivers | Accepted when |
 |---|---|---|
 | **1** (done) | Accounts, workspaces and roles, applications with requirements, URL/GitHub/ZIP/document submission, testing authorization, dashboard, activity log | A new user can register, submit an application, authorize testing and see it all recorded; another tenant cannot see any of it |
-| **2** | Worker and queue, evidence store, LLM gateway, source profiler, GitHub App (G1), Network agent with architecture map, live progress | A repository with known APIs yields a map in which every node and edge links to file evidence |
+| **2** (done, except G1) | Worker and queue, evidence store, LLM gateway, source profiler, GitHub App (G1), Network agent with architecture map, live progress | A repository with known APIs yields a map in which every node and edge links to file evidence |
 | **3** | Sandbox runner, SAST/SCA/secret scanning, host proof of control, scoped DAST, Security agent | Planted vulnerabilities in a fixture app are found; a clean fixture has no verified highs; out-of-scope hosts are refused |
 | **4** | Feature discovery, requirement-to-test generation, Playwright and API execution, Functional agent | A fixture with one deliberately broken flow reports exactly that flow as failed, with a trace |
 | **5** | Accessibility and journey measurement, heuristic review, Feature Value Analysis, Product agent | Measured results and heuristics are visibly distinct; low-certainty removals ask the user |
