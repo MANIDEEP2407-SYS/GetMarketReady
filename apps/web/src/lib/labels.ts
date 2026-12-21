@@ -129,3 +129,23 @@ export const featureClassLabel = {
 } as const;
 
 export const decisionLabel = { keep: "Keep", remove: "Remove", unsure: "Not sure" } as const;
+
+export const builderStateLabel = {
+  planning: "Planning",
+  plan_ready: "Plan ready",
+  generating: "Writing code",
+  ready: "Ready",
+  changing: "Changing",
+  failed: "Stopped",
+} as const;
+
+export const builderStateTone = {
+  planning: "neutral",
+  plan_ready: "warn",
+  generating: "neutral",
+  ready: "good",
+  changing: "neutral",
+  failed: "bad",
+} as const;
+
+export const versionKindLabel = { generated: "Written from the plan", change: "Change", restored: "Restored" } as const;

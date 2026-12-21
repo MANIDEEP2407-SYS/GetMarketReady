@@ -20,9 +20,9 @@ def test_health_and_headers(client):
 def test_only_finished_milestones_are_advertised_as_available(client):
     capabilities = client().get("/capabilities").json()
     available = {c["milestone"] for c in capabilities if c["status"] == "available"}
-    assert available == {1, 2, 3, 4, 5, 6}
+    assert available == {1, 2, 3, 4, 5, 6, 7}
     assert all(c["milestone"] >= 2 for c in capabilities if c["status"] == "planned")
     planned = {c["id"] for c in capabilities if c["status"] == "planned"}
-    assert {"sandbox", "local_agent", "git.app", "git.review"} <= planned
-    done = {"agent.security", "agent.functional", "agent.product", "chief", "report"}
+    assert {"sandbox", "local_agent", "git.app", "git.review", "builder.run"} <= planned
+    done = {"agent.security", "agent.functional", "agent.product", "chief", "report", "builder"}
     assert not done & planned

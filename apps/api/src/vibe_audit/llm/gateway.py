@@ -75,6 +75,7 @@ class Task:
     data: dict[str, Any]  # from the submission, untrusted
     schema: dict[str, Any]
     max_output_tokens: int = 4000
+    system: str = SYSTEM  # ours, trusted: the role the model plays
 
 
 def build_user_message(task: Task) -> str:
@@ -84,8 +85,13 @@ def build_user_message(task: Task) -> str:
     return f"{task.instructions}\n\n<untrusted_data>\n{payload}\n</untrusted_data>"
 
 
-def spent(db: Session, audit_id: UUID) -> Decimal:
-    total = db.scalar(select(func.sum(ModelCall.cost_usd)).where(ModelCall.audit_id == audit_id))
+def spent(db: Session, audit_id: UUID | None = None, project_id: UUID | None = None) -> Decimal:
+    owner = (
+        ModelCall.audit_id == audit_id
+        if audit_id is not None
+        else ModelCall.builder_project_id == project_id
+    )
+    total = db.scalar(select(func.sum(ModelCall.cost_usd)).where(owner))
     return Decimal(total or 0)
 
 
@@ -104,37 +110,42 @@ class Gateway:
         output: type[T],
         *,
         workspace_id: UUID,
-        audit_id: UUID,
-        agent_run_id: UUID | None,
+        audit_id: UUID | None = None,
+        project_id: UUID | None = None,
+        agent_run_id: UUID | None = None,
         budget_usd: Decimal,
     ) -> T:
+        if (audit_id is None) == (project_id is None):
+            raise ValueError("a model call is charged to one audit or one builder project")
         if self.provider is None:
             raise ModelUnavailable("no language model is configured")
         model = self.settings.model_name
         user = build_user_message(task)
         # Roughly three characters per token for code-like text; overestimating is the safe side.
-        estimated_input = (len(SYSTEM) + len(user)) // 3 + 50
-        projected = spent(db, audit_id) + pricing.worst_case(
+        estimated_input = (len(task.system) + len(user)) // 3 + 50
+        projected = spent(db, audit_id, project_id) + pricing.worst_case(
             model, estimated_input, task.max_output_tokens
         )
         if projected > budget_usd:
-            raise BudgetExhausted(f"the audit's model budget of ${budget_usd} would be exceeded")
+            owner = "audit" if audit_id else "project"
+            raise BudgetExhausted(f"the {owner}'s model budget of ${budget_usd} would be exceeded")
 
         call = ModelCall(
             workspace_id=workspace_id,
             audit_id=audit_id,
+            builder_project_id=project_id,
             agent_run_id=agent_run_id,
             provider=self.provider.name,
             model=model,
             purpose=task.purpose,
-            prompt_sha256=hashlib.sha256((SYSTEM + user).encode()).hexdigest(),
+            prompt_sha256=hashlib.sha256((task.system + user).encode()).hexdigest(),
             status="error",
         )
         db.add(call)
         try:
             reply = self.provider.send(
                 model=model,
-                system=SYSTEM,
+                system=task.system,
                 user=user,
                 schema=task.schema,
                 max_output_tokens=task.max_output_tokens,

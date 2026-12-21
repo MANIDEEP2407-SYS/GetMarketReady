@@ -79,6 +79,14 @@ erDiagram
 | `audits.scores` | Readiness and dimension scores written by the Chief agent: rules version, value or the reason it is withheld, coverage, deductions, caps | JSON; null until the Chief agent completes. Each deduction names a confirmed finding of the same audit (enforced by the `ChiefResult` contract before saving) |
 | `finding_reconciliations` | The Chief agent's decision on one finding: corroborates or contradicts, the standing before and after, a note, the evidence and the related finding | Composite FKs to its audit, finding and run; one per finding; `outcome` can never rank above `previous` (check `never_raises`, order refuted < disputed < hypothesis < verified) |
 
+## Implemented in Milestone 7
+
+| Table or column | Purpose | Notable constraints |
+|---|---|---|
+| `builder_projects` | A description, its plan, who approved the plan and when, the step in progress (`pending`), the model budget, the application made from it, and the last step's error | State in planning, plan_ready, generating, ready, changing, failed; unique (id, workspace_id) for composite FKs; `application_id` FK to applications (the lookup also filters by workspace) |
+| `builder_checkpoints` | One immutable version: number, kind (generated, change, restored), parent, request, summary, file manifest, storage key, SHA-256 and size of its archive, who asked | Composite FK (project_id, workspace_id) with cascade; unique (project_id, number); number >= 1; check `parent_unless_first`: only version 1 has no parent |
+| `model_calls.builder_project_id` | Charges a model call to a builder project instead of an audit | `audit_id` is now nullable; check `one_owner`: exactly one of audit_id and builder_project_id; composite FK to builder_projects |
+
 ## Planned
 
 Created in the milestone that first writes to them, so there are no empty tables implying features that do not exist.
@@ -89,7 +97,6 @@ Created in the milestone that first writes to them, so there are no empty tables
 | `repositories`, `commits`, `pull_requests`, `feature_files` | provider, installation_id, sha, author, changed files | G1 / M6 |
 | `recommendations` | finding_id, decision (accept, defer, dismiss), who and when; priority itself is computed from the finding | M8 |
 | `reports` | audit_id, format, storage_key, signature, for frozen copies shared outside the platform | later |
-| `builder_projects`, `builder_runs`, `checkpoints` | prompt, plan, diff, approval | M7 |
 | `improvement_cycles` | baseline_audit_id, followup_audit_id, finding outcomes | M8 |
 
 `findings.fingerprint` is a hash of (rule, normalised location, component). It deduplicates within an audit and links the same issue across audits and commits, which is what makes "introduced", "existing" and "resolved" computable.

@@ -49,6 +49,7 @@ from vibe_audit.audits.schemas import (
     TestResultOut,
 )
 from vibe_audit.core.errors import AppError, not_found
+from vibe_audit.core.settings import Settings
 from vibe_audit.identity.access import Caller, CanEdit, CanView, Config, Db
 from vibe_audit.jobs.queue import enqueue
 from vibe_audit.storage.objects import ObjectStore, get_object_store
@@ -95,7 +96,13 @@ def _log(db: Session, caller: Caller, action: str, audit: Audit, **detail) -> No
 
 @router.post("/applications/{application_id}/audits", status_code=201)
 def start_audit(application_id: UUID, caller: CanEdit, db: Db, settings: Config) -> AuditSummary:
-    application = _application(db, caller, application_id)
+    audit = begin(db, caller, settings, _application(db, caller, application_id))
+    db.commit()
+    return AuditSummary.model_validate(audit)
+
+
+def begin(db: Session, caller: Caller, settings: Settings, application: Application) -> Audit:
+    """Pin the application as it is now and queue an audit of it. The caller commits."""
     if not application.sources:
         raise AppError(422, "no_sources", "Add a URL, repository or archive first.")
     active = db.scalar(
@@ -166,8 +173,7 @@ def start_audit(application_id: UUID, caller: CanEdit, db: Db, settings: Config)
         ) from None
     enqueue(db, pipeline.JOB_KIND, {"audit_id": str(audit.id)}, max_attempts=3)
     _log(db, caller, "audit.started", audit)
-    db.commit()
-    return AuditSummary.model_validate(audit)
+    return audit
 
 
 @router.get("/applications/{application_id}/audits")

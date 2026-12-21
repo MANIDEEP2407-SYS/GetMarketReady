@@ -10,7 +10,7 @@ A milestone is finished when its acceptance checks pass against real behaviour, 
 | **4** (done, except feature discovery and API tests) | Feature discovery, requirement-to-test generation, Playwright and API execution, Functional agent | A fixture with one deliberately broken flow reports exactly that flow as failed, with a trace |
 | **5** (done, except journey effort measurement) | Accessibility and journey measurement, heuristic review, Feature Value Analysis, Product agent | Measured results and heuristics are visibly distinct; low-certainty removals ask the user |
 | **6** (done, except PR review G2) | Complete Chief agent, scoring, prioritisation, report dashboard, PDF and JSON, PR review and version comparison (G2) | Contradictions are resolved or shown as disputed; every report claim resolves to evidence |
-| **7** | Application Builder in isolated workspaces with checkpoints | A prompt yields a running, tested app that goes through the same audit |
+| **7** (done, except running and testing the generated app) | Application Builder in isolated workspaces with checkpoints | A prompt yields a running, tested app that goes through the same audit |
 | **8** | Approved fixes, re-audit, before/after, fix pull requests (G3) | Each selected finding ends as resolved, not resolved or regressed, with evidence |
 | **9** | Email verification, MFA, invitations, S3, encryption, quotas, CI action and blocking rules (G4), deployment | Load, restore and external security review completed |
 

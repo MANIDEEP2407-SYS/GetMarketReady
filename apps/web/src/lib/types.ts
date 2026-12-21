@@ -415,3 +415,55 @@ export type FeatureAssessment = {
 };
 
 export type RecentAudit = AuditSummary & { application_name: string; findings: number };
+
+export type BuilderState = "planning" | "plan_ready" | "generating" | "ready" | "changing" | "failed";
+
+export type BuilderPlan = {
+  summary: string;
+  features: { name: string; description: string }[];
+  files: { path: string; purpose: string }[];
+  run: string;
+};
+
+export type BuilderVersion = {
+  number: number;
+  kind: "generated" | "change" | "restored";
+  request: string | null;
+  summary: string;
+  files: { path: string; size: number; sha256: string }[];
+  sha256: string;
+  size_bytes: number;
+  created_at: string;
+  parent_number: number | null;
+};
+
+export type BuilderProjectSummary = {
+  id: string;
+  name: string;
+  state: BuilderState;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type BuilderProject = BuilderProjectSummary & {
+  prompt: string;
+  plan: BuilderPlan | null;
+  plan_approved_at: string | null;
+  budget_usd: string;
+  spent_usd: string;
+  application_id: string | null;
+  checkpoints: BuilderVersion[];
+  max_checkpoints: number;
+};
+
+export type BuilderChange = {
+  path: string;
+  status: "added" | "changed" | "deleted";
+  added: number;
+  removed: number;
+  diff: string;
+  truncated: boolean;
+};
+
+export type BuilderStatus = { model: boolean; budget_usd: number; max_files: number; max_checkpoints: number; can_run: boolean };

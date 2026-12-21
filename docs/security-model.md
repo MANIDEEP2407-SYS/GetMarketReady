@@ -17,6 +17,7 @@
 | Model spend | Runaway cost | Per-audit budget checked before each call with a worst-case estimate; off by default | M2 |
 | Live targets | The platform used to scan or attack someone else's site | Live checks need an unexpired testing authorization **and** a proof-of-control token served by the host, checked again at the start of every audit; they are passive (see above). The verification and check routes need the `authorize_testing` permission and are rate-limited to one check per 5 s. Loopback probing exists only for tests and is refused in production settings | M3 |
 | Findings | Secrets copied into the audit record | Lines with a credential are stored as "[line withheld]" unless the redactor already masked the value; credential files are reported by name and never read; a served `/.env` is only counted for `KEY=value` lines and never stored | M3 |
+| Generated code (M7) | Model-written code harming the platform or its users; endless autonomous changes; runaway spend | Written only after a person approves the plan; one step per action and one step at a time; strict reply schemas and file rules (relative paths only, no `..`, `node_modules`, `.git` or hidden files, text suffixes, size and count limits); immutable versions, restore makes a new one; never executed; files served as `text/plain` with `nosniff` and a `sandbox` CSP, and only paths in the version's manifest; per-project model budget that counts all earlier spending. Audited through the unchanged pipeline (ADR 0009) | M7 |
 | Third-party credentials | Disclosure | No credentials are accepted yet. From M2: envelope encryption, values write-only over the API, never included in prompts | planned |
 | Submitted code | Sandbox escape, network pivot | Not executed anywhere. When it is: rootless containers, read-only root, no host mounts, dropped capabilities, seccomp, CPU/memory/time limits, default-deny egress; gVisor or microVM for shared hosting | planned (needs a container runtime) |
 
@@ -44,6 +45,7 @@ Never permitted, with or without authorization: denial of service, destructive p
 
 ## Known limits
 
+- Generated apps are stored but cannot be run or tested here: that needs the sandbox runner. Downloading and running one is the user's own decision, on their own machine.
 - Uploaded files are stored unencrypted on the API host's disk. Use volume encryption until the S3 driver with server-side encryption lands in M9.
 - Registration reveals whether an email is already registered. Closing that needs email verification, planned for M9.
 - There is no password reset or MFA yet (M9).

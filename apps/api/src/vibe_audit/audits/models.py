@@ -274,18 +274,28 @@ class FindingEvidence(Base):
 
 
 class ModelCall(Base):
-    """One request to a language model. Prompts are not stored; their hash is."""
+    """One request to a language model, charged to one audit or one builder project.
+    Prompts are not stored; their hash is."""
 
     __tablename__ = "model_calls"
     __table_args__ = (
         _audit_fk("model_calls"),
+        ForeignKeyConstraint(
+            ["builder_project_id", "workspace_id"],
+            ["builder_projects.id", "builder_projects.workspace_id"],
+            ondelete="CASCADE",
+            name="fk_model_calls_builder_project",
+        ),
         CheckConstraint("status in ('ok','refused','invalid_output','error')", name="status_valid"),
+        CheckConstraint("num_nonnulls(audit_id, builder_project_id) = 1", name="one_owner"),
         Index("ix_model_calls_audit_id", "audit_id"),
+        Index("ix_model_calls_builder_project_id", "builder_project_id"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     workspace_id: Mapped[UUID]
-    audit_id: Mapped[UUID]
+    audit_id: Mapped[UUID | None]
+    builder_project_id: Mapped[UUID | None]
     # Kept when a failed attempt is discarded, so retries still count against the budget.
     agent_run_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("agent_runs.id", ondelete="SET NULL")

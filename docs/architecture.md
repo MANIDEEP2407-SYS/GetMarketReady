@@ -70,12 +70,14 @@ vibe_audit/
   audits/chief.py, scoring.py    Chief agent: reconciliation, scores, summary M6
   audits/report.py, comparison.py  report JSON/HTML/PDF and its checker;
                                  comparison of two audits                    M6
+  builder/       Application Builder: projects, plan approval, file rules,
+                 immutable versions, diffs, audit of a version              M7
   --- planned ---
   orchestration/ planning and parallel agents (they run one after another today)
   agents/        (the Security, Functional and Product agents live in audits/ for now)
   tools/         tool execution layer, sandbox client            needs a container runtime
   scm/           Git Intelligence Engine: GitHub App, webhooks   G1 not yet built; G2 PR review, M8
-  builder/                                                       M7
+  builder/       running and testing generated apps                needs the sandbox runner
 ```
 
 Dependency rule: `core` imports no sibling. Feature modules may import `core`, `identity`, `activity` and `storage`. Agents may not import each other; they share information only through the orchestrator.
@@ -92,7 +94,7 @@ docker-compose.yml   PostgreSQL for container-based development
 
 ## 5. LLM gateway (M2)
 
-`Gateway.complete(db, audit_id, budget_usd, task) -> T`, where a `Task` carries a purpose, instructions, data and a Pydantic output model.
+`Gateway.complete(db, task, Output, *, workspace_id, audit_id | project_id, budget_usd) -> Output`, where a `Task` carries a purpose, instructions, data and a JSON schema. Each call is charged to exactly one audit or one builder project (M7).
 
 - Off unless `VIBE_MODEL_PROVIDER=anthropic`. The Anthropic provider uses structured output, adaptive effort and server-side refusal fallbacks.
 - The budget is checked *before* each call, against a worst-case cost for the prompt size and output limit. Spend from earlier, discarded attempts still counts.

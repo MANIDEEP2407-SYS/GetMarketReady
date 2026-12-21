@@ -73,6 +73,15 @@ class Settings(BaseSettings):
     model_effort: Literal["low", "medium", "high"] = "medium"
     audit_model_budget_usd: float = 0.50
 
+    # Application Builder: generated files are stored and audited, never executed here.
+    builder_model_budget_usd: float = 3.00
+    builder_max_files: int = 40
+    builder_max_file_bytes: int = 100_000
+    builder_max_total_bytes: int = 600_000
+    # Each version is a person's request; this bounds how many a project can have.
+    builder_max_checkpoints: int = 30
+    builder_max_output_tokens: int = 32_000
+
     @property
     def secure_cookies(self) -> bool:
         return self.environment == "production"

@@ -243,6 +243,29 @@ def run_audit(database):
     return run
 
 
+@pytest.fixture
+def run_builder(database):
+    """Run a builder project's pending step now, in this process, with a stand-in model."""
+    from uuid import UUID
+
+    from vibe_audit.builder.runner import Step
+    from vibe_audit.llm.gateway import Gateway
+    from vibe_audit.storage.objects import get_object_store
+
+    def run(project_id, *, provider=None, **settings_overrides):
+        settings = get_settings().model_copy(update=settings_overrides)
+        with Session(get_engine(), expire_on_commit=False) as db:
+            Step(
+                db,
+                UUID(str(project_id)),
+                settings=settings,
+                store=get_object_store(),
+                gateway=Gateway(provider, settings),
+            ).run()
+
+    return run
+
+
 def make_zip(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

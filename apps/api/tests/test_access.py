@@ -299,3 +299,84 @@ def test_activity_shows_only_own_workspace_and_pages(user, client):
     items = first["items"] + rest["items"]
     assert [e["detail"].get("name") for e in items] == ["App 2", "App 1", "App 0", None]
     assert rest["next_before"] is None
+
+
+# --- Application Builder ----------------------------------------------------------------------
+
+
+def builder_requests(project_id, number="1", path="server.js"):
+    """Every builder route that names a project. Deleting comes last."""
+    base = f"/builder/projects/{project_id}"
+    version = f"{base}/versions/{number}"
+    return {
+        "get": ("GET", base, {}, Permission.VIEW),
+        "plan again": ("POST", f"{base}/plan", {"json": {}}, Permission.EDIT),
+        "approve": ("POST", f"{base}/approve", {}, Permission.EDIT),
+        "change": ("POST", f"{base}/changes", {"json": {"request": "x"}}, Permission.EDIT),
+        "version": ("GET", version, {}, Permission.VIEW),
+        "file": ("GET", f"{version}/files/{path}", {}, Permission.VIEW),
+        "archive": ("GET", f"{version}/archive", {}, Permission.VIEW),
+        "restore": ("POST", f"{version}/restore", {}, Permission.EDIT),
+        "audit": ("POST", f"{version}/audit", {}, Permission.EDIT),
+        "delete": ("DELETE", base, {}, Permission.EDIT),
+    }
+
+
+WORKSPACE_BUILDER_ROUTES = {
+    ("GET", "/builder/status"),
+    ("GET", "/builder/projects"),
+    ("POST", "/builder/projects"),
+}
+
+
+@pytest.fixture
+def builder_target(user, run_builder):
+    from builder_fixtures import built_project
+
+    project_id = built_project(user, run_builder)
+    return project_id, builder_requests(project_id)
+
+
+def test_every_builder_route_is_covered(app):
+    listed = {
+        (m, p) for m, p, _, _ in builder_requests("{project_id}", "{number}", "{path}").values()
+    }
+    actual = {
+        (method.upper(), path.removeprefix("/api/v1"))
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
+        if path.startswith("/api/v1/builder")
+    }
+    assert actual == listed | WORKSPACE_BUILDER_ROUTES
+
+
+def test_outsiders_cannot_reach_builder_projects(user, builder_target, client):
+    project_id, requests = builder_target
+    outsider = client().register()
+    for name, request in requests.items():
+        assert send(outsider, request).status_code == 404, name
+    assert outsider.get("/builder/projects").json() == []
+    assert user.get(f"/builder/projects/{project_id}").json()["checkpoints"]
+    anonymous = client()
+    for name, request in requests.items():
+        assert send(anonymous, request).status_code == 401, name
+    for method, path in WORKSPACE_BUILDER_ROUTES:
+        assert getattr(anonymous, method.lower())(path).status_code == 401, path
+
+
+@pytest.mark.parametrize("role", ["viewer", "member"])
+def test_builder_roles(role, user, builder_target, client, db):
+    workspace = uuid.UUID(user.get("/auth/me").json()["workspace_id"])
+    colleague = client().register()
+    colleague_id = db.scalar(select(User.id).where(User.email == colleague.email))
+    db.add(Membership(workspace_id=workspace, user_id=colleague_id, role=role))
+    db.commit()
+    colleague.http.headers["X-Workspace-Id"] = str(workspace)
+    for name, request in builder_target[1].items():
+        status = send(colleague, request).status_code
+        if request[3] in ALLOWED[role]:
+            assert status not in (401, 403, 404), f"{role} should be able to {name}"
+        else:
+            assert status == 403, f"{role} should not be able to {name}"
+    created = colleague.post("/builder/projects", json={"name": "N", "prompt": "P"})
+    assert created.status_code == (201 if role == "member" else 403)

@@ -113,6 +113,15 @@ AVAILABLE: list[tuple[str, Area, str, str, int]] = [
         "and evidence; compares two audits of one application only where both looked",
         6,
     ),
+    (
+        "builder",
+        "builder",
+        "Application builder",
+        "A language model plans an app from your description, writes it after you approve the "
+        "plan, and changes it when you ask; every version is kept, compared and restorable, and "
+        "any version can go through the same audit. Generated code is stored, never run here",
+        7,
+    ),
 ]
 
 PLANNED: list[tuple[str, Area, str, str, int]] = [
@@ -150,10 +159,11 @@ PLANNED: list[tuple[str, Area, str, str, int]] = [
     ("git.fix", "git", "Fix pull requests", "Approved fixes with verification evidence", 8),
     ("git.ci", "git", "CI rules", "A GitHub Action that can block on verified findings", 9),
     (
+        "builder.run",
         "builder",
-        "builder",
-        "Application builder",
-        "Creates and changes apps in isolated workspaces",
+        "Run and test generated apps",
+        "Starts a generated app in an isolated container and runs its journeys; waits on the "
+        "isolated container runner",
         7,
     ),
     ("loop", "builder", "Improvement loop", "Applies a fix, re-audits and compares the result", 8),

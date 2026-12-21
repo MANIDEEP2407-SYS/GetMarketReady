@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, AppWindow, LayoutDashboard, LogOut, Map } from "lucide-react";
+import { Activity, AppWindow, Hammer, LayoutDashboard, LogOut, Map } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -10,6 +10,7 @@ import { cn } from "@/lib/format";
 const items = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/applications", label: "Applications", icon: AppWindow },
+  { href: "/builder", label: "Builder", icon: Hammer },
   { href: "/activity", label: "Activity", icon: Activity },
   { href: "/roadmap", label: "Roadmap", icon: Map },
 ];
