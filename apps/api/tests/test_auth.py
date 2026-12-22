@@ -31,7 +31,7 @@ def test_session_cookie_is_http_only_and_same_site(client):
 
 
 def test_production_uses_a_secure_host_cookie_and_https_origins():
-    base = {"environment": "production", "database_url": "postgresql://x"}
+    base = {"environment": "production", "database_url": "postgresql://x", "mail_driver": "none"}
     settings = Settings(**base, allowed_origins=["https://app.example.com"])
     assert settings.secure_cookies and settings.session_cookie.startswith("__Host-")
     with pytest.raises(ValueError, match="https"):

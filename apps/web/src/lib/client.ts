@@ -5,6 +5,7 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly fields: Record<string, string> = {},
+    readonly code = "",
   ) {
     super(message);
   }
@@ -32,6 +33,6 @@ export async function send<T = void>(
     .json()
     .then((payload) => payload?.error)
     .catch(() => null);
-  if (error?.message) throw new ApiError(response.status, error.message, error.fields);
+  if (error?.message) throw new ApiError(response.status, error.message, error.fields, error.code);
   throw new ApiError(response.status, "Something went wrong on our side. Try again.");
 }

@@ -16,7 +16,11 @@ from vibe_audit.core.settings import Settings, get_settings
 from vibe_audit.identity.models import Membership, Role, User, UserSession
 from vibe_audit.identity.security import digest
 
-Db = Annotated[Session, Depends(get_db)]
+WORKSPACE_COOKIE = "vibe_workspace"
+
+# "function": released before the response is sent, so neither a slow visitor nor mail sent after
+# the response keeps a connection from others.
+Db = Annotated[Session, Depends(get_db, scope="function")]
 Config = Annotated[Settings, Depends(get_settings)]
 
 
@@ -25,11 +29,16 @@ class Permission(StrEnum):
     EDIT = "edit"
     AUTHORIZE_TESTING = "authorize_testing"
     DELETE = "delete"
+    MANAGE_MEMBERS = "manage_members"
 
 
 _VIEWER = {Permission.VIEW}
 _MEMBER = _VIEWER | {Permission.EDIT}
-_ADMIN = _MEMBER | {Permission.AUTHORIZE_TESTING, Permission.DELETE}
+_ADMIN = _MEMBER | {
+    Permission.AUTHORIZE_TESTING,
+    Permission.DELETE,
+    Permission.MANAGE_MEMBERS,
+}
 
 PERMISSIONS: dict[str, set[Permission]] = {
     Role.VIEWER: _VIEWER,
@@ -75,9 +84,20 @@ class Caller:
     def permissions(self) -> set[Permission]:
         return PERMISSIONS[self.role]
 
+    @property
+    def can_manage(self) -> bool:
+        return Permission.MANAGE_MEMBERS in self.permissions
+
     def require(self, permission: Permission) -> None:
         if permission not in self.permissions:
             raise AppError(403, "forbidden", "Your role does not allow this action.")
+
+
+def _chosen_workspace(request: Request) -> UUID | None:
+    try:
+        return UUID(request.cookies.get(WORKSPACE_COOKIE, ""))
+    except ValueError:
+        return None
 
 
 def current_caller(
@@ -93,9 +113,14 @@ def current_caller(
         .order_by(Membership.created_at, Membership.workspace_id)
         .limit(1)
     )
+    membership = None
     if x_workspace_id:
-        query = query.where(Membership.workspace_id == x_workspace_id)
-    membership = db.scalar(query)
+        membership = db.scalar(query.where(Membership.workspace_id == x_workspace_id))
+    else:
+        # The cookie is only a preference: a workspace the user has left falls back to their first.
+        if chosen := _chosen_workspace(request):
+            membership = db.scalar(query.where(Membership.workspace_id == chosen))
+        membership = membership or db.scalar(query)
     if not membership:
         raise not_found("Workspace")
     return Caller(
@@ -121,3 +146,4 @@ CanView = Annotated[Caller, allow(Permission.VIEW)]
 CanEdit = Annotated[Caller, allow(Permission.EDIT)]
 CanAuthorize = Annotated[Caller, allow(Permission.AUTHORIZE_TESTING)]
 CanDelete = Annotated[Caller, allow(Permission.DELETE)]
+CanManage = Annotated[Caller, allow(Permission.MANAGE_MEMBERS)]

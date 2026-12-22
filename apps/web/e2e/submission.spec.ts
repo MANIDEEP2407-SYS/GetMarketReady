@@ -2,36 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { createApplication, signUp } from "./helpers";
-
-/** A ZIP with one uncompressed file, built by hand to avoid a dependency. */
-function zip(name: string, content: Buffer): Buffer {
-  let crc = ~0;
-  for (const byte of content) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-  }
-  const meta = Buffer.alloc(26);
-  meta.writeUInt16LE(20, 0);
-  meta.writeUInt32LE(~crc >>> 0, 10);
-  meta.writeUInt32LE(content.length, 14);
-  meta.writeUInt32LE(content.length, 18);
-  meta.writeUInt16LE(name.length, 22);
-  const local = Buffer.concat([Buffer.from("PK\x03\x04"), meta, Buffer.from(name)]);
-  const central = Buffer.concat([
-    Buffer.from("PK\x01\x02\x14\x00"),
-    meta,
-    Buffer.alloc(14),
-    Buffer.from(name),
-  ]);
-  const end = Buffer.alloc(22);
-  end.write("PK\x05\x06");
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(central.length, 12);
-  end.writeUInt32LE(local.length + content.length, 16);
-  return Buffer.concat([local, content, central, end]);
-}
+import { accessibilityViolations, createApplication, signUp, zip } from "./helpers";
 
 test("submit a URL, authorize testing, then remove the URL", async ({ page }) => {
   await signUp(page);
@@ -54,6 +25,14 @@ test("submit a URL, authorize testing, then remove the URL", async ({ page }) =>
   await authorize.click();
   await expect(page.getByText("Every submitted host is authorized.")).toBeVisible();
 
+  // Authorization alone does not start live checks: the owner must also prove control of the host.
+  await page.getByRole("button", { name: "Get a verification file for shop.example.com" }).click();
+  await expect(page.getByText("Not proven yet")).toBeVisible();
+  await expect(page.getByText("https://shop.example.com/.well-known/vibe-audit.txt")).toBeVisible();
+  await expect(page.locator("pre code")).toHaveText(/^vibe-audit-verification=[0-9a-f]{32}$/);
+  await expect(page.getByRole("button", { name: "Check now" })).toBeVisible();
+  expect.soft(await accessibilityViolations(page)).toEqual([]);
+
   await page.getByRole("button", { name: "Remove shop.example.com" }).click();
   await page.getByRole("button", { name: "Remove source" }).click();
   await expect(page.getByText("Add a URL source first.")).toBeVisible();
@@ -73,7 +52,7 @@ test("upload an archive close to the size limit", async ({ page }) => {
   await upload.click();
   await expect(file).toHaveAccessibleDescription(/not a readable ZIP/);
 
-  const buffer = zip("assets/data.bin", randomBytes(48 * 1024 * 1024));
+  const buffer = zip({ "assets/data.bin": randomBytes(48 * 1024 * 1024) });
   await file.setInputFiles({ name: "code.zip", mimeType: "application/zip", buffer });
   await upload.click();
   await expect(page.getByText(/1 file · 48\.0 MB compressed · 1 \.bin/)).toBeVisible();
@@ -109,4 +88,35 @@ test("edit, then delete after confirming", async ({ page }) => {
   await page.getByRole("button", { name: "Delete application" }).click();
   await expect(page).toHaveURL("/applications");
   await expect(page.getByText("No applications yet")).toBeVisible();
+});
+
+test("write a journey for a requirement", async ({ page }) => {
+  await signUp(page);
+  await createApplication(page);
+  await expect(page.getByText(/No journeys yet/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Add a journey" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Check out a basket");
+  await page.getByLabel("Checks requirement").selectOption({ label: "Checkout" });
+  const steps = page.getByLabel("Steps");
+  await steps.fill('go to /checkout\nfly to the moon\nexpect text "Order confirmed"');
+  await page.getByRole("button", { name: "Add journey" }).click();
+  // The API names the line it could not read, on the field itself.
+  await expect(steps).toHaveAccessibleDescription(/Line 2: not understood/);
+
+  await steps.fill('go to /checkout\nclick "Place order"\nexpect text "Order confirmed"');
+  await page.getByRole("button", { name: "Add journey" }).click();
+  const journey = page.getByRole("listitem").filter({ hasText: "Check out a basket" });
+  await expect(journey).toContainText("Approved");
+  await expect(journey).toContainText("Types or submits");
+  await expect(journey).toContainText("Checks: Checkout");
+  await expect(page.getByRole("listitem").filter({ hasText: "Journeys written for the live site" })).toContainText(
+    "Done",
+  );
+
+  expect.soft(await accessibilityViolations(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Delete Check out a basket" }).click();
+  await page.getByRole("button", { name: "Delete journey" }).click();
+  await expect(page.getByText(/No journeys yet/)).toBeVisible();
 });

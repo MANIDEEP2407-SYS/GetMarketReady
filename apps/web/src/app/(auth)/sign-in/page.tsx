@@ -16,6 +16,11 @@ export default function SignIn() {
           Create one
         </Link>
       </p>
+      <p className="mt-2 text-sm text-muted">
+        <Link href="/forgot-password" className="text-accent underline underline-offset-4">
+          Forgot your password?
+        </Link>
+      </p>
     </>
   );
 }

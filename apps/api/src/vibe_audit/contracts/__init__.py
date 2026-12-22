@@ -1,10 +1,12 @@
 """Agent contracts. Schemas only: nothing here runs an agent. See docs/agent-contracts.md."""
 
 from vibe_audit.contracts.models import (
+    HYPOTHESIS_MAX_CONFIDENCE,
     AgentId,
     AgentResult,
     AgentTask,
     Budget,
+    ChiefResult,
     CoverageItem,
     Deduction,
     DimensionScore,
@@ -14,17 +16,23 @@ from vibe_audit.contracts.models import (
     FeatureClass,
     Finding,
     Observation,
+    Readiness,
+    Reconciliation,
+    Relation,
     Severity,
+    SummaryClaim,
     TestCaseResult,
     TestStatus,
     Verification,
 )
 
 __all__ = [
+    "HYPOTHESIS_MAX_CONFIDENCE",
     "AgentId",
     "AgentResult",
     "AgentTask",
     "Budget",
+    "ChiefResult",
     "CoverageItem",
     "Deduction",
     "DimensionScore",
@@ -34,7 +42,11 @@ __all__ = [
     "FeatureClass",
     "Finding",
     "Observation",
+    "Readiness",
+    "Reconciliation",
+    "Relation",
     "Severity",
+    "SummaryClaim",
     "TestCaseResult",
     "TestStatus",
     "Verification",

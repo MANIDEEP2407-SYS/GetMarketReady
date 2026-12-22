@@ -1,14 +1,27 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ConfirmButton } from "@/components/confirm";
 import { Badge, ButtonLink, PageHeader, Panel } from "@/components/ui";
 import { apiGet, getCapabilities, getMe } from "@/lib/api";
 import { formatBytes, formatDate, formatDateTime, plural } from "@/lib/format";
-import { environmentLabel, requirementLabel, sourceLabel } from "@/lib/labels";
-import type { Application, RequirementKind, Source } from "@/lib/types";
+import {
+  auditStateLabel,
+  auditStateTone,
+  cycleStateLabel,
+  environmentLabel,
+  outcomeLabel,
+  requirementLabel,
+  sourceLabel,
+} from "@/lib/labels";
+import type { Application, AuditSummary, CiOverview, CycleSummary, RequirementKind, Source } from "@/lib/types";
 
 import { AuthorizeForm } from "./authorize-form";
+import { CiTokenForm } from "./ci";
+import { Journeys } from "./journeys";
 import { SourceForm } from "./source-form";
+import { StartAuditButton } from "./start-audit";
+import { VerifyHost } from "./verify-host";
 
 const load = (id: string) => apiGet<Application>(`/applications/${encodeURIComponent(id)}`);
 
@@ -41,11 +54,14 @@ function sourceFacts({ kind, facts, locator, size_bytes }: Source): string[] {
 
 export default async function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
   const { id } = await params;
-  const [me, app, statement, capabilities] = await Promise.all([
+  const [me, app, statement, capabilities, audits, cycles, ci] = await Promise.all([
     getMe(),
     load(id),
     apiGet<{ version: string; text: string }>("/applications/authorization-statement"),
     getCapabilities(),
+    apiGet<AuditSummary[]>(`/applications/${encodeURIComponent(id)}/audits`),
+    apiGet<CycleSummary[]>(`/applications/${encodeURIComponent(id)}/cycles`),
+    apiGet<CiOverview>(`/applications/${encodeURIComponent(id)}/ci`),
   ]);
   const can = (permission: (typeof me.permissions)[number]) => me.permissions.includes(permission);
 
@@ -58,14 +74,24 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
   const hosts = [...new Set(app.sources.flatMap((s) => (s.kind === "url" ? [s.label] : [])))];
   const unauthorized = hosts.filter((h) => !active.has(h));
   const auditable = app.sources.some((s) => s.kind !== "document");
+  const hasCode = app.sources.some((s) => s.kind === "archive" || s.kind === "github");
   const planned = capabilities
-    ?.filter((c) => c.id.startsWith("agent.") && c.status === "planned")
+    ?.filter((c) => /^agent\.[a-z]+$/.test(c.id) && c.status === "planned")
     .sort((a, b) => a.milestone - b.milestone);
+  const running = audits.find((a) => a.state === "queued" || a.state === "running");
 
   const checklist = [
     { done: app.requirements.length > 0, label: "Expected behaviour described" },
     { done: auditable, label: "URL or source code added" },
-    { done: active.size > 0, label: "Active testing authorized (optional)" },
+    { done: active.size > 0, label: "Live checks authorized (optional)" },
+    {
+      done: app.verifications.some((v) => v.verified_at && active.has(v.host)),
+      label: "Control of an authorized host proven (optional)",
+    },
+    {
+      done: app.journeys.some((j) => j.status === "approved"),
+      label: "Journeys written for the live site (optional)",
+    },
   ];
 
   return (
@@ -100,7 +126,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
 
       <div className="space-y-6">
         <Panel title="Readiness for an audit">
-          <ul className="grid gap-3 sm:grid-cols-3">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {checklist.map((item) => (
               <li key={item.label} className="flex items-start gap-2 text-sm">
                 <Badge tone={item.done ? "good" : "neutral"}>{item.done ? "Done" : "To do"}</Badge>
@@ -108,13 +134,73 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
               </li>
             ))}
           </ul>
-          {planned && planned.length > 0 && (
-            <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
-              Audits cannot run yet. The first agent ({planned[0].name.toLowerCase()}) is planned for
-              milestone {planned[0].milestone}. What you enter here is saved for it.
-            </p>
+          <p className="mt-4 border-t border-line pt-4 text-sm text-muted">
+            {hasCode
+              ? "The Network and Security agents read the source code. On live sites you have authorized and proven control of, the Security agent runs passive checks, the Functional agent runs your journeys in a browser and the Product agent measures pages. "
+              : "With only a URL, the audit can check the live site and run journeys (once authorized and proven) but cannot map or scan code. "}
+            {planned?.length
+              ? `Not yet available: ${planned.map((c) => c.name.toLowerCase()).join(", ")}.`
+              : ""}
+          </p>
+        </Panel>
+
+        <Panel
+          title="Audits"
+          description="An audit runs four agents. Network maps endpoints, outbound calls, datastores and third parties from your source code. Security checks the code, its pinned dependencies and any authorized, verified live host. Functional opens that host in a browser and runs your journeys. Product measures its pages for accessibility, speed and phone layout. Then the Chief agent checks where they disagree and scores each dimension. Every result links to the evidence for it."
+          actions={
+            can("edit") && (
+              <StartAuditButton
+                applicationId={app.id}
+                disabledReason={
+                  running ? "An audit is already running." : !app.sources.length ? "Add a source first." : undefined
+                }
+              />
+            )
+          }
+        >
+          {audits.length ? (
+            <ul className="divide-y divide-line">
+              {audits.map((audit) => (
+                <li key={audit.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <Link href={`/audits/${audit.id}`} className="text-sm font-medium text-accent underline-offset-4 hover:underline">
+                    Audit started {formatDateTime(audit.created_at)}
+                    {audit.trigger === "ci" && ", by CI"}
+                  </Link>
+                  <span className="flex items-center gap-2 text-sm text-muted">
+                    {audit.error}
+                    <Badge tone={auditStateTone[audit.state]}>{auditStateLabel[audit.state]}</Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No audits yet.</p>
           )}
         </Panel>
+
+        {cycles.length > 0 && (
+          <Panel
+            title="Improvement cycles"
+            description="Findings chosen for a fix, and what the re-audit showed for each. Start one from a completed audit."
+          >
+            <ul className="divide-y divide-line">
+              {cycles.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <Link href={`/cycles/${c.id}`} className="text-sm font-medium text-accent underline-offset-4 hover:underline">
+                    Cycle {c.number}: {plural(c.findings, "finding")}
+                  </Link>
+                  <span className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    {(["resolved", "not_resolved", "regressed", "not_checked"] as const)
+                      .filter((o) => c.outcomes[o])
+                      .map((o) => `${c.outcomes[o]} ${outcomeLabel[o].toLowerCase()}`)
+                      .join(", ")}
+                    <Badge tone={c.state === "complete" ? "good" : "neutral"}>{cycleStateLabel[c.state]}</Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
 
         <Panel title="Sources" description="What the agents will examine.">
           {app.sources.length > 0 && (
@@ -161,8 +247,15 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
         </Panel>
 
         <Panel
-          title="Active security testing"
-          description="Without authorization, agents may only read what you submit and make ordinary requests. You will also have to prove you control the host before any active test runs."
+          title="Journeys"
+          description="Step-by-step paths through your live site, such as signing in or checking out. The Functional agent runs approved journeys in a headless browser on the authorized, verified host, and records a trace and screenshot of every run. Drafts never run until someone approves them."
+        >
+          <Journeys app={app} canEdit={can("edit")} />
+        </Panel>
+
+        <Panel
+          title="Live checks"
+          description="Agents contact a live site only when you have authorized testing of its host and proven you control it. The Security agent's checks are passive and read-only: headers, TLS, cookies, CORS and two well-known exposed files. The Functional and Product agents' browser can reach only that host. Without both steps, agents only read what you submit."
         >
           {consent.length > 0 && (
             <ul className="mb-5 divide-y divide-line border-b border-line">
@@ -196,6 +289,19 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
               ))}
             </ul>
           )}
+          {can("authorize_testing") && active.size > 0 && (
+            <div className="mb-5 space-y-5 border-b border-line pb-5">
+              <h3 className="text-sm font-semibold">Proof of control</h3>
+              {[...active].map((host) => (
+                <VerifyHost
+                  key={host}
+                  applicationId={app.id}
+                  host={host}
+                  verification={app.verifications.find((v) => v.host === host)}
+                />
+              ))}
+            </div>
+          )}
           {!can("authorize_testing") ? (
             <p className="text-sm text-muted">Only workspace owners and admins can authorize testing.</p>
           ) : unauthorized.length ? (
@@ -211,6 +317,62 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
                 ? "Every submitted host is authorized."
                 : "Add a URL source first. Authorization always covers one specific host."}
             </p>
+          )}
+        </Panel>
+
+        <Panel
+          title="CI gate"
+          description="A build submits its code, and the gate fails it only for new or worse verified findings. Hypotheses and model opinions never block."
+        >
+          {ci.runs.length > 0 && (
+            <ul className="mb-5 divide-y divide-line">
+              {ci.runs.map((run) => (
+                <li key={run.audit_id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
+                  <Link
+                    href={`/audits/${run.audit_id}`}
+                    className="text-sm font-medium wrap-anywhere text-accent underline-offset-4 hover:underline"
+                  >
+                    {run.branch} at {run.commit_sha.slice(0, 7)}
+                  </Link>
+                  <span className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    {run.base_branch ? `compared with ${run.base_branch}` : "baseline"}, {formatDateTime(run.created_at)}
+                    <Badge tone={auditStateTone[run.state]}>{auditStateLabel[run.state]}</Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {ci.tokens.length > 0 && (
+            <ul className="mb-5 divide-y divide-line">
+              {ci.tokens.map((token) => (
+                <li key={token.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0">
+                  <div className="min-w-0 text-sm">
+                    <p className="font-medium wrap-anywhere">{token.name}</p>
+                    <p className="text-muted">
+                      Token until {formatDate(token.expires_at)},{" "}
+                      {token.last_used_at ? `last used ${formatDateTime(token.last_used_at)}` : "never used"}
+                    </p>
+                  </div>
+                  {me.permissions.includes("manage_members") && (
+                    <ConfirmButton
+                      trigger="Revoke"
+                      triggerLabel={`Revoke the token ${token.name}`}
+                      title={`Revoke ${token.name}?`}
+                      confirmLabel="Revoke it"
+                      method="DELETE"
+                      path={`/applications/${app.id}/ci/tokens/${token.id}`}
+                    >
+                      Builds that use it stop working at once.
+                    </ConfirmButton>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {me.permissions.includes("manage_members") ? (
+            <CiTokenForm applicationId={app.id} />
+          ) : (
+            <p className="text-sm text-muted">Admins and owners make the tokens that builds use.</p>
           )}
         </Panel>
 

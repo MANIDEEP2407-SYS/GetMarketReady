@@ -9,31 +9,31 @@ const agents = [
     name: "Network",
     question: "Who does it talk to?",
     checks: "API calls, third-party services, CORS, data sent to outside domains",
-    proof: "Source references and captured requests",
+    proof: "Source references today; captured requests are planned",
   },
   {
     id: "agent.security",
     tick: "bg-security",
     name: "Security",
     question: "How could it be abused?",
-    checks: "Injection, access control, leaked secrets, vulnerable dependencies",
-    proof: "Scanner output and safe reproductions",
+    checks: "Injection patterns, leaked secrets, vulnerable dependencies, live headers and TLS",
+    proof: "Source lines, advisory IDs and captured responses today; safe reproductions are planned",
   },
   {
     id: "agent.functional",
     tick: "bg-functional",
     name: "Functional",
     question: "Does it do what you asked for?",
-    checks: "Each feature you describe, tested against real behaviour",
-    proof: "Test runs, traces and screenshots",
+    checks: "Journeys you write for each feature, run in a real browser against your live site",
+    proof: "A Playwright trace and screenshot for every run",
   },
   {
     id: "agent.product",
     tick: "bg-product",
     name: "Product",
     question: "Is it worth using?",
-    checks: "Accessibility, navigation, onboarding, features that overlap",
-    proof: "Measurements, kept separate from opinion",
+    checks: "Automated accessibility rules, speed and phone layout; with a language model, usability and feature-value opinions",
+    proof: "Measurements and screenshots, kept apart from a model's opinion",
   },
 ];
 
@@ -83,8 +83,10 @@ export default async function Landing() {
           </ButtonLink>
         </div>
         <p className="mt-5 max-w-xl text-sm text-muted">
-          In development: you can submit applications and authorize testing today. The audit agents below
-          do not run yet.
+          In development: today the Network agent maps an application from its source code, the Security agent
+          checks the code, its dependencies and, with your permission, the live site, and the Functional agent
+          runs the journeys you write in a browser. The Product agent measures accessibility rules, speed and phone
+          layout, and labels a language model&apos;s usability opinions as opinions. Nothing is scored yet.
         </p>
       </section>
 

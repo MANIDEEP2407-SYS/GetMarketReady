@@ -75,6 +75,14 @@ class Application(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    verifications: Mapped[list["HostVerification"]] = relationship(
+        order_by="HostVerification.created_at",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    journeys: Mapped[list["Journey"]] = relationship(
+        order_by="Journey.created_at", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class Requirement(Base):
@@ -144,3 +152,62 @@ class TestAuthorization(Base):
     granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class HostVerification(Base):
+    """Proof that the user controls a host: a token they publish at a fixed path on it.
+
+    The token is checked again at the start of every audit that tests the host, so removing the
+    file stops testing.
+    """
+
+    __tablename__ = "host_verifications"
+    __table_args__ = (
+        _tenant_fk("host_verifications"),
+        UniqueConstraint("application_id", "host", name="uq_host_verifications_application_host"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID]
+    application_id: Mapped[UUID]
+    host: Mapped[str] = mapped_column(String(255))
+    token: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class Journey(Base):
+    """A script that checks one user flow in a browser (see analysis/journeys.py).
+
+    Journeys a person writes are approved when saved. Journeys a language model drafts start as
+    drafts and never run until a person approves them.
+    """
+
+    __tablename__ = "journeys"
+    __table_args__ = (
+        _tenant_fk("journeys"),
+        CheckConstraint("status in ('approved','draft')", name="status_valid"),
+        CheckConstraint("origin in ('user','model')", name="origin_valid"),
+        Index("ix_journeys_application_id", "application_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID]
+    application_id: Mapped[UUID]
+    requirement_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("requirements.id", ondelete="SET NULL")
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    script: Mapped[str] = mapped_column(Text)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    writes: Mapped[bool]
+    status: Mapped[str] = mapped_column(String(16))
+    origin: Mapped[str] = mapped_column(String(8))
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

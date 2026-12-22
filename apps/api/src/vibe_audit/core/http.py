@@ -52,6 +52,9 @@ class OriginCheck:
         return await self.app(scope, receive, send)
 
 
+UPLOADS = ("/sources/upload", "/ci/audits")
+
+
 class BodyLimit:
     """Caps request bodies while they stream, so a false Content-Length does not help."""
 
@@ -61,7 +64,7 @@ class BodyLimit:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = self.upload if scope["path"].endswith("/sources/upload") else self.default
+        limit = self.upload if scope["path"].endswith(UPLOADS) else self.default
         too_large = _error(413, "too_large", f"The request is larger than {limit // 1048576} MB.")
         declared = Headers(scope=scope).get("content-length", "")
         if declared.isdigit() and int(declared) > limit:

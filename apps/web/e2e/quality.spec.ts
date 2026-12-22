@@ -1,14 +1,11 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createApplication, signUp } from "./helpers";
+import { accessibilityViolations, createApplication, signUp } from "./helpers";
 
 async function check(page: Page, name: string) {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  const summary = violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`);
-  expect.soft(summary, `${name}: accessibility`).toEqual([]);
+  // A title that depends on loaded data is replaced after a refresh, and is missing for a moment.
+  await expect(page).toHaveTitle(/Vibe Audit AI/);
+  expect.soft(await accessibilityViolations(page), `${name}: accessibility`).toEqual([]);
 
   for (const width of [320, 768]) {
     await page.setViewportSize({ width, height: 800 });
@@ -21,7 +18,7 @@ async function check(page: Page, name: string) {
 }
 
 test("public pages", async ({ page }) => {
-  for (const path of ["/", "/roadmap", "/sign-in", "/sign-up"]) {
+  for (const path of ["/", "/roadmap", "/sign-in", "/sign-up", "/forgot-password", "/verify-email", "/reset-password", "/invitation"]) {
     await page.goto(path);
     await check(page, path);
   }
@@ -34,7 +31,7 @@ test("signed-in pages", async ({ page }) => {
   await page.getByRole("button", { name: "Add URL" }).click();
   await expect(page.getByText("not visited yet")).toBeVisible();
   await check(page, "application");
-  for (const path of ["/dashboard", "/applications", "/applications/new", "/activity"]) {
+  for (const path of ["/dashboard", "/applications", "/applications/new", "/activity", "/workspace", "/account"]) {
     await page.goto(path);
     await check(page, path);
   }
@@ -42,6 +39,9 @@ test("signed-in pages", async ({ page }) => {
 
 test("roadmap shows planned work as planned", async ({ page }) => {
   await page.goto("/roadmap");
-  await expect(page.getByRole("listitem").filter({ hasText: "Security agent" })).toContainText("Planned");
+  await expect(page.getByRole("listitem").filter({ hasText: "Security agent" })).toContainText("Available");
+  await expect(page.getByRole("listitem").filter({ hasText: "Functional agent" })).toContainText("Available");
+  await expect(page.getByRole("listitem").filter({ hasText: "Product agent" })).toContainText("Available");
+  await expect(page.getByRole("listitem").filter({ hasText: "Sandbox runner" })).toContainText("Planned");
   await expect(page.getByRole("listitem").filter({ hasText: "Activity log" })).toContainText("Available");
 });
