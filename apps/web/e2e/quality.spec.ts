@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { accessibilityViolations, createApplication, signUp } from "./helpers";
 
 async function check(page: Page, name: string) {
+  // A title that depends on loaded data is replaced after a refresh, and is missing for a moment.
+  await expect(page).toHaveTitle(/Vibe Audit AI/);
   expect.soft(await accessibilityViolations(page), `${name}: accessibility`).toEqual([]);
 
   for (const width of [320, 768]) {

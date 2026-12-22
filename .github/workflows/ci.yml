@@ -47,6 +47,13 @@ jobs:
           .venv/bin/pip install --no-deps -e .
       - name: Install Chromium for the Functional agent's journeys
         run: .venv/bin/python -m playwright install --with-deps chromium
+      - name: Install the PostgreSQL tools of the server's version
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - name: Lint
         run: |
           .venv/bin/ruff check src tests scripts

@@ -2,7 +2,7 @@
 
 How to run Vibe Audit AI in production, on one host, with the files in [`deploy/`](../deploy).
 
-**What has been tried.** The images have not been built and the compose file has not been started: the machine this was written on has no working Docker. The CI job "Production images" does both, and has not run yet either. What was tried without containers is listed in the [Milestone 9 report](milestones/m9-report.md). Do a trial run before you rely on this.
+**What has been tried.** No real host has run this yet. The machine this was written on has no working Docker, so only the CI job "Production images" builds the images and starts the compose file; look there for its latest result. What was tried without containers is listed in the [Milestone 9 report](milestones/m9-report.md). Do a trial run before you rely on this.
 
 ## First start
 
@@ -41,6 +41,8 @@ $COMPOSE run --rm ops check-backup /backups/2027-01-01
 ```
 
 Run it daily from cron, and copy the folder to another place. `backup` never overwrites a folder. A folder without `manifest.json` is an unfinished backup. `check-backup` reads and decrypts everything without changing anything.
+
+`backup` and `restore` stop if `pg_dump` or `pg_restore` is not the server's major version, because such a backup can look intact and still fail to load. The image has the right version. If you move to a newer PostgreSQL, change the client version in `apps/api/Dockerfile` with it.
 
 The database is dumped first and the files are copied after. A file deleted in between is in the dump but not in the backup, and `restore` lists it.
 

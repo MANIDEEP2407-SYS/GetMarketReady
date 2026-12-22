@@ -27,7 +27,7 @@ Decisions are in [ADR 0011](../adr/0011-production-security-and-operations.md).
 
 ## How it was checked
 
-- **414 API tests** on PostgreSQL 16 and **19 browser tests**, all passing. The browser tests include the axe WCAG 2.2 AA scan and the 320 px and 768 px overflow checks on the new pages.
+- **420 API tests** on PostgreSQL 16 and **19 browser tests**, all passing. The browser tests include the axe WCAG 2.2 AA scan and the 320 px and 768 px overflow checks on the new pages.
 - **A run with production settings, without containers.** The production web build, the API and the worker ran behind an HTTPS proxy with the same routes as the Caddy file, used by a real browser. Sign-up gave a `Secure`, `HttpOnly`, `__Host-` cookie. A request from another origin was refused. An uploaded app was stored encrypted and audited, and the planted `eval` was found. There were no browser errors.
 - **54 protections removed one at a time** (below), and the 113 earlier ones rerun.
 
@@ -52,6 +52,8 @@ These show that the API stays steady when more visitors arrive than it can serve
 - **Slow mail could have blocked everyone.** The first version of that fix kept a connection reserved until the mail after a response was sent. It is now given back before the response.
 - **A restore that failed.** `pg_restore` misreads a pipe on Windows. It now reads a temporary file.
 - **Mistakes in the deployment files**, found by tests and by the production-like run: a wrong start command, a proxy address another container could have taken, and a page address in the CI job that does not exist.
+- **A backup that could not be restored**, found by the first CI run. The tools there were newer than the server: the backup was made and checked as intact, and loading it failed. `backup` and `restore` now stop when the versions differ.
+- **The API image did not build**, also found by the first CI run: Playwright's Node.js needs `libatomic1`, which the base image lacks.
 - **A second problem in the same file** was hidden from the CI gate, because a finding is identified by its rule and file. The gate now also compares severity, standing and lines.
 
 One stall was not ours: on Windows, two server processes that share a port leave some connections unanswered. A bare server without any of this project's code does the same (1 of 46 rounds with two processes, 0 of 48 with one). So the load check uses one process on Windows. Production is meant to use two on Linux, which has not been measured.
@@ -82,7 +84,7 @@ The first run missed two. Nothing tested an invitation by someone demoted at tha
 ## Not done
 
 - **External security review.**
-- **A real deployment.** The images were never built and the compose file never started. The CI job for it has not run.
+- **A real deployment.** Only the CI job "Production images" builds the images and starts the compose file; no real host has run them.
 - **Real services.** S3 was tested against a simulator (moto) and mail against a stand-in SMTP server. The GitHub Action ran against a real server, but never on GitHub.
 - **The sandbox and the GitHub App**, and what depends on them: running submitted or generated code, active security tests, private repositories, pull request review, fix pull requests.
 - **Smaller gaps:** the CI trend dashboard, alerts, a tool for someone who lost all their two-step codes, and a tested way back from an upgrade other than restoring.

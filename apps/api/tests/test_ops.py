@@ -205,6 +205,34 @@ def test_a_failed_dump_leaves_no_usable_backup(deployment, tmp_path, capfd):
     assert "already exists" in capfd.readouterr().err
 
 
+@pytest.mark.parametrize("command", ["backup", "restore"])
+@pytest.mark.parametrize("version", ["18.1 (Ubuntu 18.1-1)", "15.9", ""])
+def test_tools_of_another_version_are_refused(deployment, tmp_path, capfd, command, version):
+    """With newer tools a backup looked intact and could not be restored."""
+    keys, folder = f"k1:{new_key()}", tmp_path / "backup"
+    d = deployment(keys)
+    if command == "restore":
+        assert ops.main(["backup", str(folder)]) == 0
+        d = deployment(keys, empty=True)
+    run = subprocess.run
+
+    def other_version(arguments, **options):
+        if arguments[1:] == ["--version"]:
+            line = f"pg_tool (PostgreSQL) {version}\n" if version else ""
+            return subprocess.CompletedProcess(arguments, 0, stdout=line)
+        return run(arguments, **options)
+
+    d.patch.setattr(ops.subprocess, "run", other_version)
+    capfd.readouterr()
+    assert ops.main([command, str(folder)]) == 2
+    err = capfd.readouterr().err
+    assert f"is version {version[:2] or 'unknown'} and the server is version 16" in err
+    if command == "backup":
+        assert not folder.exists()
+    else:
+        assert list(d.store.keys()) == []
+
+
 def test_the_password_is_not_on_the_command_line():
     settings = get_settings().model_copy(update={"postgres_bin": postgres_bin()})
     url = "postgresql://vibe:s3cret@db:5433/vibe_audit?sslmode=require"

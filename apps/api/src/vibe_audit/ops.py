@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -118,6 +119,21 @@ def _postgres(tool: str, url: str, settings: Settings) -> tuple[str, dict[str, s
     return program, os.environ | {names[k]: str(v) for k, v in parts.items() if v is not None}
 
 
+def _same_version(program: str, engine: Engine) -> None:
+    """Newer tools write settings that an older server refuses. The backup would look intact and
+    fail only when it is needed."""
+    found = subprocess.run([program, "--version"], capture_output=True, text=True)  # noqa: S603
+    tool = re.search(r"\(PostgreSQL\) (\d+)", found.stdout)
+    with engine.connect() as db:
+        server = int(db.scalar(text("show server_version_num"))) // 10000
+    if tool is None or int(tool[1]) != server:
+        raise OpsError(
+            f"{Path(program).stem} is version {tool[1] if tool else 'unknown'} and the server is "
+            f"version {server}. Install the version {server} client tools, or name their folder "
+            "in VIBE_POSTGRES_BIN."
+        )
+
+
 def _digest(data: BinaryIO) -> str:
     return hashlib.file_digest(data, "sha256").hexdigest()
 
@@ -137,6 +153,7 @@ def backup(folder: Path, engine: Engine, store: ObjectStore, keys: KeyRing) -> d
     settings = get_settings()
     inner = _sealed(store)
     program, environment = _postgres("pg_dump", settings.database_url, settings)
+    _same_version(program, engine)
     try:
         folder.mkdir(parents=True)
     except FileExistsError:
@@ -228,6 +245,7 @@ def restore(
     settings = get_settings()
     inner = _sealed(store)
     program, environment = _postgres("pg_restore", settings.database_url, settings)
+    _same_version(program, engine)
     manifest = check_backup(folder, keys)
     with engine.connect() as db:
         tables = db.scalar(
